@@ -4,6 +4,7 @@
  *
  *   quality-gate check [--fast]          run the configured checks (all of them, or the fast set); exit 1 on failure
  *   quality-gate <check> [--shrink|--init]   one check: rules, lint, deps, dup, reuse, knowledge, catalog, tests, constants, map
+ *   quality-gate new [folder] [--web --api --lang fr|en --live <url> --yes]   a new project with everything (npm create @narisraz)
  *   quality-gate init                    adopt on an existing project: record today's debt once (lint, dup, reuse,
  *                                        knowledge) and write the catalog; refused where a baseline exists
  *   quality-gate catalog --write         regenerate catalog.md
@@ -63,13 +64,14 @@ async function main() {
     validate(cfg, rest.filter((a, k) => a !== '--by' && k !== i + 1), i >= 0 ? rest[i + 1] : undefined);
     return true;
   }
+  if (command === 'new') return (await import('./new.mjs')).default(rest);
   if (command === 'decision') return (await import('./docs.mjs')).newDecision(cfg, rest.join(' ').trim());
   if (command === 'task') return (await import('./task.mjs')).default(cfg, rest);
   if (command === 'hook') return (await import('./hooks.mjs')).default(cfg, rest[0]);
   if (command === 'context') return (await import('./context.mjs')).default(cfg, rest.filter((a) => !a.startsWith('--')).join(' '));
   if (command === 'export') return (await import('./checks/export.mjs')).default(cfg, rest[0] ? { out: rest[0] } : {});
   if (CHECKS[command]) return runChecks(cfg, [command], flags);
-  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
+  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 19).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
   return command === 'help';
 }
 

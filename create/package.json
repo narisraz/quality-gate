@@ -1,0 +1,25 @@
+{
+  "name": "@narisraz/create",
+  "version": "0.8.0",
+  "description": "npm create @narisraz: a new project with everything from the first commit (business rules in one package, quality gate, Claude Code harness, docs, CI, live follow-up).",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/narisraz/quality-gate.git",
+    "directory": "create"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "create": "index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "README.md"
+  ],
+  "dependencies": {
+    "@narisraz/quality-gate": "0.8.0"
+  }
+}

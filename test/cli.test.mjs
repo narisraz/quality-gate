@@ -21,7 +21,9 @@ function project(files) {
   mkdirSync(join(root, 'quality'), { recursive: true });
   return root;
 }
-const gate = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf8' });
+// The tests never reach a real live view, whatever the machine's environment says.
+const { QUALITY_GATE_LIVE_URL, QUALITY_GATE_LIVE_TOKEN, ...ENV } = process.env;
+const gate = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf8', env: ENV });
 
 test('a clean project passes once its catalog is written', () => {
   const root = project({ 'src/a.ts': 'export const double = (n: number) => n * 2;\n' });
@@ -102,7 +104,7 @@ test('core code changed without a test fails, with a test or a declared refactor
   const run = () => spawnSync(process.execPath, [CLI, 'tests'], { cwd: root, encoding: 'utf8', env });
   writeFileSync(join(root, 'src/domain/price.ts'), 'export const ttc = (ht: number) => ht * 2;\n');
   sh(root, 'add', '-A');
-  assert.equal(spawnSync(process.execPath, [CLI, 'check', '--fast'], { cwd: root, encoding: 'utf8' }).status, 1, 'staged change without a test');
+  assert.equal(spawnSync(process.execPath, [CLI, 'check', '--fast'], { cwd: root, encoding: 'utf8', env: ENV }).status, 1, 'staged change without a test');
   commit(root, 'change price');
   const r = run();
   assert.equal(r.status, 1);
@@ -149,7 +151,7 @@ test('context lists existing code, knowledge and rules for a request', () => {
 test('after-edit hook hands a duplicate back to the model with exit 2', () => {
   const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['reuse'] }), 'src/a.ts': 'export const double = (n: number) => n * 2;\n' });
   writeFileSync(join(root, 'src/b.ts'), 'export const double = (x: number) => x + x;\n');
-  const r = spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, encoding: 'utf8', input: JSON.stringify({ tool_input: { file_path: join(root, 'src/b.ts') } }) });
+  const r = spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, 'src/b.ts') } }) });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /after writing src\/b\.ts/);
   assert.match(r.stderr, /`double` is defined in 2 files/);
@@ -173,7 +175,7 @@ function tddProject() {
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base'], { cwd: root });
   return root;
 }
-const hookWrite = (root, file) => spawnSync(process.execPath, [CLI, 'hook', 'before-edit'], { cwd: root, encoding: 'utf8', input: JSON.stringify({ tool_input: { file_path: join(root, file) } }) });
+const hookWrite = (root, file) => spawnSync(process.execPath, [CLI, 'hook', 'before-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, file) } }) });
 
 test('TDD: core code stays locked until a task is classified and its test is red', () => {
   const root = tddProject();
@@ -265,10 +267,10 @@ test('agile: a question to the client holds core code until it is answered', () 
   assert.equal(hookWrite(root, 'src/core/add.ts').status, 0);
 });
 
-test('done writes the journal and the map, and asks for a decision when the structure changes', () => {
+test('done writes the journal, the map and the catalog, and asks for a decision when the structure changes', () => {
   const root = tddProject();
   const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
-  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, checks: ['rules', 'map'], docs: { lang: 'fr' }, map: { depth: 2 }, tests: { ...cfg.tests, coverage: undefined } }));
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, checks: ['rules', 'map', 'catalog'], docs: { lang: 'fr' }, map: { depth: 2 }, tests: { ...cfg.tests, coverage: undefined } }));
   assert.equal(gate(root, 'map').status, 1, 'no map yet');
   assert.equal(gate(root, 'map', '--write').status, 0);
   assert.equal(gate(root, 'map').status, 0);
@@ -296,6 +298,7 @@ test('done writes the journal and the map, and asks for a decision when the stru
   assert.match(arch, /m1 --> m0/);
   assert.match(arch, /Un module math séparé/);
   assert.equal(gate(root, 'map').status, 0, 'done refreshed the map');
+  assert.equal(gate(root, 'catalog').status, 0, 'done refreshed the catalog');
 });
 
 test('a red that only means the tests cannot run is refused', () => {
@@ -359,4 +362,25 @@ test('live: steps and written lines reach the client, and only the client answer
   } finally {
     server.close();
   }
+});
+
+test('new: a project with the domain, the apps asked for, the harness and its docs', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'qg-new-'));
+  const r = spawnSync(process.execPath, [CLI, 'new', 'shop', '--name', 'Ma Boutique', '--api', '--no-web', '--lang', 'fr', '--live', 'https://live.example', '--yes', '--no-install'], { cwd: parent, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const root = join(parent, 'shop');
+  const read = (f) => readFileSync(join(root, f), 'utf8');
+  const cfg = JSON.parse(read('quality.config.json'));
+  assert.deepEqual(cfg.tests.core, ['packages/domain/src', 'apps/api/src']);
+  assert.match(cfg.tests.command, /--filter @ma-boutique\/domain --filter @ma-boutique\/api test/);
+  assert.equal(cfg.live.url, 'https://live.example');
+  assert.equal(cfg.docs.lang, 'fr');
+  assert.ok(cfg.checks.includes('map') && cfg.checks.includes('tests'));
+  assert.match(read('.claude/settings.json'), /quality-gate hook before-edit/);
+  assert.match(read('CLAUDE.md'), /Démarche imposée/);
+  assert.match(read('docs/decisions/0001-stack.md'), /apps\/api \(NestJS\)/);
+  assert.equal(JSON.parse(read('apps/api/package.json')).dependencies['@ma-boutique/domain'], 'workspace:*');
+  assert.throws(() => read('apps/web/package.json'), 'no web app when not asked');
+  const again = spawnSync(process.execPath, [CLI, 'new', 'shop', '--yes', '--no-install'], { cwd: parent, encoding: 'utf8' });
+  assert.equal(again.status, 2, 'never writes into a folder that is not empty');
 });

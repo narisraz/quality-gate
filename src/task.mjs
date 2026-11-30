@@ -126,6 +126,12 @@ export async function syncAnswers(cfg, task = readTask(cfg)) {
 
 const WAIT_STEP_MS = 5000;
 
+/** The generated documents (map of the code, AGENTS.md, catalog of helpers) follow the code of the task. */
+async function refreshGenerated(cfg) {
+  if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
+  if (cfg.checks.includes('catalog')) (await import('./checks/catalog.mjs')).default(cfg, { write: true, quiet: true });
+}
+
 export default async function task(cfg, [sub, ...rest]) {
   const current = readTask(cfg);
   if (sub === 'start') {
@@ -232,14 +238,14 @@ export default async function task(cfg, [sub, ...rest]) {
       if (!r.ok) throw new Error(`The tests fail since the refactor:\n${r.tail}`);
       const extra = uncoveredLines(cfg, current);
       if (extra.length) throw new Error(`Production code that no test runs (nobody asked for it): remove it, or write the failing test that asks for it first.\n  ${extra.join('\n  ')}`);
-      if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
+      await refreshGenerated(cfg);
       const problems = refactorProblems(cfg);
       if (problems.length) throw new Error(`The refactor is not finished:\n${problems.join('\n')}\nFix it (tests staying green), then close again.`);
     }
     const newDecisions = decisionFiles(cfg).filter((f) => !(current.decisions ?? []).includes(f));
     const changes = structureChanges(cfg, current, moduleGraph(cfg).modules.map(([m]) => m));
     if (changes.length && !newDecisions.length) throw new Error(`This task changes the structure (${changes.join('; ')}). Record why so the next developer knows: quality-gate decision "<title>", fill it in, then close again.`);
-    if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
+    await refreshGenerated(cfg);
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
     await emit(cfg, current, { type: 'done', text: refactored, data: { journal, decisions: newDecisions } });

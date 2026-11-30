@@ -24,12 +24,12 @@ export function catalogText(cfg) {
   return { text: lines.join('\n'), helpers: helpers.length, files: byFile.size };
 }
 
-export default function catalog(cfg, { write } = {}) {
+export default function catalog(cfg, { write, quiet } = {}) {
   const out = cfg.statePath('catalog.md');
   const { text, helpers, files } = catalogText(cfg);
   if (write) {
     writeFileSync(out, text);
-    console.log(`Catalog: ${helpers} helpers in ${files} files written to ${cfg.stateRel('catalog.md')}.`);
+    if (!quiet) console.log(`Catalog: ${helpers} helpers in ${files} files written to ${cfg.stateRel('catalog.md')}.`);
     return true;
   }
   if (!existsSync(out) || readFileSync(out, 'utf8') !== text) {

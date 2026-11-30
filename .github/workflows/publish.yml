@@ -27,3 +27,13 @@ jobs:
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # npm create @narisraz: the small package that runs `quality-gate new`.
+      - id: create
+        run: |
+          v=$(node -p "require('./create/package.json').version")
+          if npm view "@narisraz/create@$v" version >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.create.outputs.new == 'true'
+        working-directory: create
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
