@@ -9,6 +9,8 @@ screen: \`npx quality-gate task wait\`). Fast, reliable delivery in small tasks.
    (validated rules, declared knowledge, existing code). Reuse it.
 2. Classify it: \`npx quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"\`.
    A rule that changes or appears is written first and validated by the human BEFORE any code.
+   The client then confirms that criterion and gives one concrete example (asked by the gate itself): no test
+   before their answer, and their example is the first test. A corrected criterion means classify again.
 3. TDD, one small step at a time: write a failing test, prove it with \`npx quality-gate task red\`, write the
    MINIMUM production code that makes it pass, then \`npx quality-gate task green\`. More behaviour = a new
    failing test first. Never write production code that no test asks for: closing the task refuses added

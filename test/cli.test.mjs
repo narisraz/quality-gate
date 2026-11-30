@@ -193,6 +193,13 @@ function tddProject() {
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'base'], { cwd: root });
   return root;
 }
+/** Classifies the task; the client (in the session) confirms the acceptance and gives an example. */
+function classify(root, ...args) {
+  const r = gate(root, 'task', 'classify', ...args);
+  const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8'));
+  for (const q of (task.questions ?? []).filter((x) => x.answer == null && x.kind)) gate(root, 'task', 'answer', String(q.n), q.kind === 'accept' ? 'yes' : '1 and 2 show 3');
+  return r;
+}
 const hookWrite = (root, file) => spawnSync(process.execPath, [CLI, 'hook', 'before-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, file) } }) });
 
 test('TDD: core code stays locked until a task is classified and its test is red', () => {
@@ -204,7 +211,7 @@ test('TDD: core code stays locked until a task is classified and its test is red
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "classify"/);
   assert.notEqual(gate(root, 'task', 'classify', 'no-rule').status, 0, '--existing is required');
   assert.match(gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing').stderr, /ask the person who launched you/, '--accept is required');
-  assert.equal(gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows').status, 0);
+  assert.equal(classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows').status, 0);
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "test"/);
   assert.equal(hookWrite(root, 'src/core/add.test.ts').status, 0, 'a test may be written');
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "red"/);
@@ -226,7 +233,7 @@ function guardProject() {
   spawnSync('git', ['add', '-A'], { cwd: root });
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'add exists'], { cwd: root });
   gate(root, 'task', 'start', 'guard the sum');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'add', '--accept', 'a broken add is caught');
+  classify(root, 'no-rule', '--existing', 'add', '--accept', 'a broken add is caught');
   hookWrite(root, 'src/core/add.guard.test.ts');
   return root;
 }
@@ -256,7 +263,7 @@ test('guard: a planted bug the tests miss is refused, and so is a guard on faili
 test('TDD: a test that already passes is not red, and code no test runs blocks done', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   assert.equal(gate(root, 'task', 'red').status, 0);
   hookWrite(root, 'src/core/add.ts');
@@ -276,7 +283,7 @@ test('TDD: a test that already passes is not red, and code no test runs blocks d
 test('TDD: rules come first and the agent cannot touch the task state or the lock', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'vat');
-  gate(root, 'task', 'classify', 'new-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'new-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   assert.match(hookWrite(root, 'src/core/vat.ts').stderr, /step "rules"/);
   assert.match(hookWrite(root, '.quality/task.json').stderr, /never edit \.quality/);
   assert.match(hookWrite(root, 'quality/rules.lock.json').stderr, /Only a human validates/);
@@ -294,7 +301,7 @@ test('TDD: done refuses while the refactor checks still find a problem in the co
   writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, checks: ['rules', 'reuse'], tests: { ...cfg.tests, coverage: undefined } }));
   writeFileSync(join(root, 'src/other.ts'), 'export const add = (x: number, y: number) => y + x;\n');
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   gate(root, 'task', 'red');
   hookWrite(root, 'src/core/add.ts');
@@ -309,7 +316,7 @@ test('TDD: done refuses while the refactor checks still find a problem in the co
 test('TDD: core code written outside the editor (a shell command) before the red is caught by red', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
   const r = gate(root, 'task', 'red');
@@ -320,7 +327,7 @@ test('TDD: core code written outside the editor (a shell command) before the red
 test('TDD: tests refactored after a green go back to green without a red, a new failing test does not', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   gate(root, 'task', 'red');
   hookWrite(root, 'src/core/add.ts');
@@ -334,15 +341,32 @@ test('TDD: tests refactored after a green go back to green without a red, a new 
   assert.match(gate(root, 'task', 'green').stderr, /changed outside the editor|a new test asks for code/);
 });
 
+test('agile: the client confirms the acceptance and gives an example before any test is written', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add two numbers');
+  const c = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  assert.match(c.stdout, /#1 [^\n]*the sum shows/);
+  assert.match(c.stdout, /#2 [^\n]*example/);
+  assert.match(hookWrite(root, 'src/core/add.test.ts').stderr, /step "question"/, 'no test before the client answers');
+  gate(root, 'task', 'answer', '1', 'no: the sum and the difference');
+  gate(root, 'task', 'answer', '2', '2 and 3 show 5 and -1');
+  assert.match(hookWrite(root, 'src/core/add.test.ts').stderr, /corrected the acceptance[\s\S]*the sum and the difference/);
+  const again = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum and the difference show');
+  assert.doesNotMatch(again.stdout, /example/, 'the example is asked once');
+  gate(root, 'task', 'answer', '3', 'oui');
+  assert.equal(hookWrite(root, 'src/core/add.test.ts').status, 0);
+  assert.match(gate(root, 'task', 'status').stdout, /Example: 2 and 3 show 5 and -1/);
+});
+
 test('agile: a question to the client holds core code until it is answered', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   gate(root, 'task', 'red');
   assert.equal(gate(root, 'task', 'ask', 'round the sum?').status, 0);
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "question"[\s\S]*round the sum/);
-  assert.equal(gate(root, 'task', 'answer', '1', 'no, keep it exact').status, 0);
+  assert.equal(gate(root, 'task', 'answer', '3', 'no, keep it exact').status, 0);
   assert.equal(hookWrite(root, 'src/core/add.ts').status, 0);
 });
 
@@ -364,7 +388,7 @@ test('done writes the journal, the map and the catalog, and asks for a decision 
   assert.equal(gate(root, 'map').status, 0);
   assert.match(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /quality-gate task start/);
   gate(root, 'task', 'start', 'Additionner deux nombres');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'rien', '--accept', 'la somme s’affiche');
+  classify(root, 'no-rule', '--existing', 'rien', '--accept', 'la somme s’affiche');
   hookWrite(root, 'src/core/add.test.ts');
   gate(root, 'task', 'red');
   mkdirSync(join(root, 'src/math'), { recursive: true });
@@ -394,7 +418,7 @@ test('a red that only means the tests cannot run is refused', () => {
   const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
   writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, tests: { ...cfg.tests, ready: 'node -e "process.exit(3)"' } }));
   gate(root, 'task', 'start', 'add');
-  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
   hookWrite(root, 'src/core/add.test.ts');
   const r = gate(root, 'task', 'red');
   assert.equal(r.status, 2);
@@ -442,24 +466,28 @@ test('live: steps and written lines reach the client, and only the client answer
     assert.match(self.stderr, /only the client answers/);
     const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).id;
     assert.match(task, /^\d{4}-.+-[0-9a-f]{6}$/, 'a task id parallel sessions cannot share');
-    answers.push({ task, n: 1, answer: 'no, exact', by: 'Naris', at: new Date().toISOString() });
+    // The gate asked the client to confirm the acceptance (#1) and to give an example (#2); the agent asked #3.
+    answers.push({ task, n: 1, answer: 'oui', by: 'Naris', at: new Date().toISOString() });
+    answers.push({ task, n: 2, answer: '1 and 2 show 3', by: 'Naris', at: new Date().toISOString() });
+    answers.push({ task, n: 3, answer: 'no, exact', by: 'Naris', at: new Date().toISOString() });
     const waited = await run(root, ['task', 'wait', '1']);
     assert.equal(waited.status, 0, waited.stderr);
     assert.match(waited.stdout, /round the sum\? → no, exact/);
     writeFileSync(join(root, 'src/core/add.test.ts'), "import { add } from './add';\n");
     await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/add.test.ts') } }));
-    assert.deepEqual(events.map((e) => e.type), ['start', 'classify', 'ask', 'write']);
+    assert.deepEqual(events.map((e) => e.type), ['start', 'classify', 'ask', 'ask', 'ask', 'write']);
+    assert.deepEqual(events.filter((e) => e.type === 'ask').map((e) => e.data.kind), ['accept', 'example', undefined]);
     assert.ok(events.every((e) => e.task === task && e.request === 'add'));
-    assert.deepEqual(events[3].diff, [{ t: '+', n: 1, text: "import { add } from './add';" }]);
-    assert.ok(events[3].agent.where, 'says where the agent runs');
+    assert.deepEqual(events[5].diff, [{ t: '+', n: 1, text: "import { add } from './add';" }]);
+    assert.ok(events[5].agent.where, 'says where the agent runs');
     assert.ok(events.every((e) => e.repo === 'acme/shop'), 'one token serves every repository: each event names its own');
     writeFileSync(join(root, 'src/core/index.ts'), 'export const version = 2;\n');
     await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/index.ts') } }));
-    assert.deepEqual(events[4].diff, [{ t: '-', n: 1, text: 'export const version = 1;' }, { t: '+', n: 1, text: 'export const version = 2;' }]);
-    const files = Object.fromEntries(events[4].files.map((f) => [f.file, f]));
+    assert.deepEqual(events[6].diff, [{ t: '-', n: 1, text: 'export const version = 1;' }, { t: '+', n: 1, text: 'export const version = 2;' }]);
+    const files = Object.fromEntries(events[6].files.map((f) => [f.file, f]));
     assert.deepEqual(files['src/core/index.ts'], { file: 'src/core/index.ts', status: 'M', add: 1, del: 1 });
     assert.deepEqual(files['src/core/add.test.ts'], { file: 'src/core/add.test.ts', status: 'A', add: 1, del: 0 });
-    assert.equal(events[3].data.test, true);
+    assert.equal(events[5].data.test, true);
     assert.equal(events[1].data.accept, 'the sum shows');
 
     // The client comments lines of the code: the next write hands it to the model, which cannot stop before replying.

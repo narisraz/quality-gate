@@ -114,6 +114,26 @@ function stopOn({ refusals, checks }) {
   if (checks.length) console.log(`Written outside the editor, checked now:\n${checks.join('\n')}\nFix it in the refactor.\n`);
 }
 
+/** The client's own words, in the language of the docs: the questions the gate asks them itself. */
+const ASK = {
+  en: { accept: (a) => `Is this how you will check it is done? "${a}" Answer "yes", or correct it.`, example: 'Give one concrete example of what you expect: a situation and the result you want. It becomes the first test.' },
+  fr: { accept: (a) => `C'est bien comme ça que tu vérifieras que c'est fini ? « ${a} » Réponds « oui », ou corrige-le.`, example: 'Donne un exemple concret de ce que tu attends : une situation et le résultat voulu. Il deviendra le premier test.' },
+};
+const YES = /^\s*(yes|yep|ok|okay|oui|ouais|d'accord|d’accord|c'est (bien )?ça|c’est (bien )?ça|valid|✓)/i;
+const lastOf = (task, kind) => (task.questions ?? []).filter((q) => q.kind === kind).at(-1);
+/** The client's concrete example, the first test of the task (null until they give it). */
+export const exampleOf = (task) => lastOf(task, 'example')?.answer ?? null;
+/** The criterion the client corrected, or null when they confirmed it (or the task predates the confirmation). */
+function correctedAcceptance(task) {
+  const q = lastOf(task, 'accept');
+  return q && q.answer != null && !YES.test(q.answer) ? q.answer : null;
+}
+function addQuestion(cfg, task, kind, question) {
+  const n = (task.questions?.length ?? 0) + 1;
+  task.questions = [...(task.questions ?? []), { n, kind, question, askedAt: new Date().toISOString(), answer: null }];
+  return n;
+}
+
 /** The step the task is at, and what to do next. */
 export function step(cfg, task = readTask(cfg)) {
   if (!task) return { name: 'none', next: 'Start the task: quality-gate task start "<the request in a few words>"' };
@@ -123,12 +143,14 @@ export function step(cfg, task = readTask(cfg)) {
     return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. ${how}.` };
   }
   if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first.' };
+  const corrected = correctedAcceptance(task);
+  if (corrected) return { name: 'acceptance', next: `The client corrected the acceptance: "${corrected}". Classify again with their words: quality-gate task classify ${task.kind} --existing "${task.existing}" --accept "<their criterion>".` };
   if (task.kind !== 'no-rule') {
     const waiting = unvalidatedRules(cfg);
     if (!task.rulesWritten) return { name: 'rules', next: 'Write or change the rule file(s) (<package>/rules/*.rule.test.ts or knowledge/), then ask the human to validate them. Code stays locked until then.' };
     if (waiting.length) return { name: 'validation', next: `Waiting for the human to validate: ${waiting.join(', ')}. Show them the rule; do not validate it yourself.` };
   }
-  if (!task.testsWritten?.length) return { name: 'test', next: 'TDD: write the test first (a *.test.ts file or a rule), then run quality-gate task red.' };
+  if (!task.testsWritten?.length) return { name: 'test', next: `TDD: write the test first (a *.test.ts file or a rule), then run quality-gate task red.${exampleOf(task) ? ` The first test is the client's example: "${exampleOf(task)}".` : ''}` };
   if (task.phase === 'test') return { name: 'red', next: `Prove the test fails: quality-gate task red. Core code stays locked until the test is red.${task.wasGreen || task.coreWritten?.length ? ' If you only refactored the tests (no new behaviour), check they still pass: quality-gate task green.' : ''}` };
   if (task.phase === 'red') return { name: 'code', next: 'Write the MINIMUM production code that makes the failing test pass, nothing more, then: quality-gate task green.' };
   return { name: 'refactor', next: `Green. Refactor now, the tests staying green: ${REFACTOR}. For more behaviour, write a new failing test first. Close with: quality-gate task done --refactored "<what you changed, or why nothing needed it>"` };
@@ -143,6 +165,8 @@ export function beforeWrite(cfg, file) {
   const task = readTask(cfg);
   if (!task) return `No task started. ${step(cfg, null).next}`;
   if (isTestFile(cfg, rel) || rel.startsWith(`${cfg.knowledge}/`)) {
+    const before = step(cfg, task);
+    if (['question', 'acceptance'].includes(before.name)) return `${rel} is a test and the task is at step "${before.name}": the client confirms what is asked before any test. ${before.next}`;
     const isRule = /\/rules\//.test(rel) || rel.startsWith(`${cfg.knowledge}/`);
     if (isRule && task.kind === 'no-rule') return `The task was classified "no-rule" but ${rel} is a rule: classify it again (quality-gate task classify rule-change|new-rule …).`;
     task.testsWritten = [...new Set([...(task.testsWritten ?? []), rel])];
@@ -271,10 +295,15 @@ export default async function task(cfg, [sub, ...rest]) {
     if (!existing) throw new Error('Say what already exists and what you reuse: --existing "<…>" (or --existing "nothing").');
     if (!accept) throw new Error('Say how the client will check it is done, in their words: --accept "<…>". If you do not know, ask the person who launched you before going on.');
     Object.assign(current, { kind, existing, accept });
+    const words = ASK[cfg.docs?.lang] ?? ASK.en;
+    const asked = [{ kind: 'accept', question: words.accept(accept) }];
+    if (!lastOf(current, 'example')) asked.push({ kind: 'example', question: words.example });
+    for (const a of asked) a.n = addQuestion(cfg, current, a.kind, a.question);
     saveTask(cfg, current);
     log(cfg, `classify ${kind} existing=${JSON.stringify(existing)} accept=${JSON.stringify(accept)}`);
     await emit(cfg, current, { type: 'classify', step: step(cfg, current).name, data: { kind, existing, accept } });
-    console.log(`Classified: ${kind}. Next: ${step(cfg, current).next}`);
+    for (const a of asked) await emit(cfg, current, { type: 'ask', text: a.question, data: { n: a.n, kind: a.kind } });
+    console.log(`Classified: ${kind}. The client confirms it before any test:\n${asked.map((a) => `  #${a.n} ${a.question}`).join('\n')}\nNext: ${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'ask') {
@@ -374,7 +403,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const { refusals, checks } = await catchUp(cfg, current);
     if (refusals.length || checks.length) console.log([...refusals, ...checks].join('\n'));
     const s = step(cfg, current);
-    console.log(`Task: ${current.request}\nKind: ${current.kind ?? '—'}  Existing: ${current.existing ?? '—'}\nAcceptance: ${current.accept ?? '—'}\nTests written: ${(current.testsWritten ?? []).join(', ') || 'none'}\nStep: ${s.name}. ${s.next}`);
+    console.log(`Task: ${current.request}\nKind: ${current.kind ?? '—'}  Existing: ${current.existing ?? '—'}\nAcceptance: ${current.accept ?? '—'}\nExample: ${exampleOf(current) ?? '—'}\nTests written: ${(current.testsWritten ?? []).join(', ') || 'none'}\nStep: ${s.name}. ${s.next}`);
     return true;
   }
   if (sub === 'done') {
