@@ -113,6 +113,14 @@ Mutation testing on the changed files (Stryker) is the stronger check for code t
 `"docs": { "dir": "docs", "lang": "fr" }` writes the headings in French; `"map": { "depth": 4 }` sets how deep a
 folder counts as a module.
 
+## Live follow-up, pair-programming style
+
+With `QUALITY_GATE_LIVE_URL` (or `"live": { "url" }`) and `QUALITY_GATE_LIVE_TOKEN` (an agent token, never committed)
+set, each step of the task and each file written (with its new lines) is sent to that server, where the client
+watches the work as it happens (equipe-agents serves the page on `/suivi`). A `task ask` question shows up there;
+the client answers on their screen and `quality-gate task wait` brings the answer back. With live on, the agent
+cannot answer its own questions. Sending uses a short timeout and never blocks the work.
+
 ## A harness for coding agents
 
 The routine is not left to memory. Three Claude Code hooks, committed in the project's `.claude/settings.json`:

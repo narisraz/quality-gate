@@ -27,6 +27,7 @@ import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph } from './map.mjs';
+import { emit, fetchAnswers, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -106,6 +107,22 @@ function flags(args) {
   return out;
 }
 
+/** With live on, the client's answers come from the live view: records the new ones; returns how many arrived. */
+export async function syncAnswers(cfg, task = readTask(cfg)) {
+  const open = (task?.questions ?? []).filter((q) => q.answer == null);
+  if (!open.length) return 0;
+  const answers = await fetchAnswers(cfg, task);
+  let got = 0;
+  for (const a of answers ?? []) {
+    const q = open.find((x) => x.n === a.n);
+    if (q) { Object.assign(q, { answer: a.answer, answeredAt: a.at, by: a.by }); got++; log(cfg, `answer #${q.n} by ${a.by} ${JSON.stringify(a.answer)}`); }
+  }
+  if (got) saveTask(cfg, task);
+  return got;
+}
+
+const WAIT_STEP_MS = 5000;
+
 export default async function task(cfg, [sub, ...rest]) {
   const current = readTask(cfg);
   if (sub === 'start') {
@@ -116,6 +133,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const head = git(cfg, 'rev-parse', 'HEAD');
     saveTask(cfg, { request, startedAt: new Date().toISOString(), base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
     log(cfg, `start ${JSON.stringify(request)}`);
+    await emit(cfg, readTask(cfg), { type: 'start', step: 'classify' });
     console.log(`\nTask started. Next: ${step(cfg).next}`);
     return true;
   }
@@ -129,6 +147,7 @@ export default async function task(cfg, [sub, ...rest]) {
     Object.assign(current, { kind, existing, accept });
     saveTask(cfg, current);
     log(cfg, `classify ${kind} existing=${JSON.stringify(existing)} accept=${JSON.stringify(accept)}`);
+    await emit(cfg, current, { type: 'classify', step: step(cfg, current).name, data: { kind, existing, accept } });
     console.log(`Classified: ${kind}. Next: ${step(cfg, current).next}`);
     return true;
   }
@@ -139,16 +158,35 @@ export default async function task(cfg, [sub, ...rest]) {
     current.questions = [...(current.questions ?? []), { n, question, askedAt: new Date().toISOString(), answer: null }];
     saveTask(cfg, current);
     log(cfg, `ask #${n} ${JSON.stringify(question)}`);
-    console.log(`Question #${n} recorded. Ask the client now; core code waits for: quality-gate task answer ${n} "<their answer>"`);
+    await emit(cfg, current, { type: 'ask', text: question, data: { n } });
+    console.log(liveOf(cfg)
+      ? `Question #${n} sent to the client's live view. Core code waits for their answer: quality-gate task wait`
+      : `Question #${n} recorded. Ask the client now; core code waits for: quality-gate task answer ${n} "<their answer>"`);
     return true;
   }
+  if (sub === 'wait') {
+    const minutes = Number(rest[0] ?? 30);
+    if (!liveOf(cfg)) throw new Error('Live is off: ask the client in the session, then quality-gate task answer <n> "<their answer>".');
+    for (let waited = 0; ; waited += WAIT_STEP_MS) {
+      await syncAnswers(cfg, current);
+      const open = (current.questions ?? []).filter((q) => q.answer == null);
+      if (!open.length) {
+        console.log(`The client answered:\n${(current.questions ?? []).map((q) => `  #${q.n} ${q.question} → ${q.answer}`).join('\n')}\nNext: ${step(cfg, current).next}`);
+        return true;
+      }
+      if (waited >= minutes * 60_000) throw new Error(`No answer after ${minutes} min to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. Work on something that does not depend on it, or wait again: quality-gate task wait`);
+      await new Promise((ok) => setTimeout(ok, WAIT_STEP_MS));
+    }
+  }
   if (sub === 'answer') {
+    if (liveOf(cfg)) throw new Error('Live is on: only the client answers, on their live view. Wait for it: quality-gate task wait');
     const q = (current.questions ?? []).find((x) => x.n === Number(rest[0]));
     const answer = rest.slice(1).join(' ').trim();
     if (!q || !answer) throw new Error('Usage: quality-gate task answer <n> "<the answer, as the client gave it>"');
     Object.assign(q, { answer, answeredAt: new Date().toISOString() });
     saveTask(cfg, current);
     log(cfg, `answer #${q.n} ${JSON.stringify(answer)}`);
+    await emit(cfg, current, { type: 'answer', text: answer, data: { n: q.n, by: 'session' } });
     console.log(`Answer recorded. Next: ${step(cfg, current).next}`);
     return true;
   }
@@ -160,6 +198,7 @@ export default async function task(cfg, [sub, ...rest]) {
     current.phase = 'red';
     saveTask(cfg, current);
     log(cfg, 'red');
+    await emit(cfg, current, { type: 'red', step: 'code', text: r.tail.split('\n').slice(-6).join('\n') });
     console.log(`${r.tail}\n\nRed, as expected. Next: ${step(cfg, current).next}`);
     return true;
   }
@@ -170,11 +209,13 @@ export default async function task(cfg, [sub, ...rest]) {
     current.phase = 'green';
     saveTask(cfg, current);
     log(cfg, 'green');
+    await emit(cfg, current, { type: 'green', step: 'refactor' });
     const files = current.coreWritten?.length ? `\nCode changed in this task: ${current.coreWritten.join(', ')}.` : '';
     console.log(`Green. Refactor now: this is where the code becomes good (SOLID).${files}\n${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'status') {
+    await syncAnswers(cfg, current);
     const s = step(cfg, current);
     console.log(`Task: ${current.request}\nKind: ${current.kind ?? '—'}  Existing: ${current.existing ?? '—'}\nAcceptance: ${current.accept ?? '—'}\nTests written: ${(current.testsWritten ?? []).join(', ') || 'none'}\nStep: ${s.name}. ${s.next}`);
     return true;
@@ -198,6 +239,7 @@ export default async function task(cfg, [sub, ...rest]) {
     if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
+    await emit(cfg, current, { type: 'done', text: refactored, data: { journal, decisions: newDecisions } });
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
       `Task closed: ${current.request}`,
@@ -215,5 +257,5 @@ export default async function task(cfg, [sub, ...rest]) {
     ].join('\n'));
     return true;
   }
-  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | red | green | status | done');
+  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | red | green | status | done');
 }

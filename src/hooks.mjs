@@ -10,7 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { routine } from './routine.mjs';
-import { beforeWrite, step } from './task.mjs';
+import { beforeWrite, isTestFile, readTask, step, syncAnswers } from './task.mjs';
+import { addedLinesWithText, emit } from './live.mjs';
 
 export default async function hook(cfg, which) {
   if (which === 'session-start') {
@@ -21,14 +22,21 @@ export default async function hook(cfg, which) {
     let file = '';
     try { file = JSON.parse(readFileSync(0, 'utf8'))?.tool_input?.file_path ?? ''; } catch { /* no input */ }
     if (!file) return true;
+    await syncAnswers(cfg);
     const refused = beforeWrite(cfg, resolve(cfg.root, file));
     if (!refused) return true;
+    await emit(cfg, readTask(cfg), { type: 'refused', file: relative(cfg.root, resolve(cfg.root, file)), text: refused });
     process.stderr.write(`quality-gate refused this write: ${refused}\n`);
     process.exit(2);
   }
   if (which === 'after-edit') {
     let file = '';
     try { file = JSON.parse(readFileSync(0, 'utf8'))?.tool_input?.file_path ?? ''; } catch { /* no input */ }
+    const task = readTask(cfg);
+    if (file && task) {
+      const rel = relative(cfg.root, resolve(cfg.root, file));
+      if (!rel.startsWith('..') && !rel.startsWith('.quality/')) await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, lines: addedLinesWithText(cfg, task.base, rel), data: { test: isTestFile(cfg, rel) } });
+    }
     if (file && !/\.(tsx?|mjs|cjs|jsx?)$/.test(file)) return true;
     const checks = (cfg.hook ?? ['reuse', 'knowledge', 'constants']).filter((c) => cfg.checks.includes(c));
     const failed = [];

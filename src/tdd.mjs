@@ -34,8 +34,8 @@ export function refactorProblems(cfg) {
 }
 
 /** Lines of `file` added since the task started (all lines when the file is new). */
-function addedLines(cfg, base, file) {
-  const total = () => readFileSync(join(cfg.root, file), 'utf8').split('\n').map((_, i) => i + 1);
+export function addedLines(cfg, base, file) {
+  const total = () => readFileSync(join(cfg.root, file), 'utf8').replace(/\n$/, '').split('\n').map((_, i) => i + 1);
   if (!base || git(cfg, 'cat-file', '-e', `${base}:${file}`).status !== 0) return existsSync(join(cfg.root, file)) ? total() : [];
   const lines = [];
   for (const m of git(cfg, 'diff', '-U0', base, '--', file).stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {

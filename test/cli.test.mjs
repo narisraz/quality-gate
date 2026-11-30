@@ -310,3 +310,53 @@ test('a red that only means the tests cannot run is refused', () => {
   assert.match(r.stderr, /cannot run here/);
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "red"/);
 });
+
+test('live: steps and written lines reach the client, and only the client answers', async () => {
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const events = [];
+  const answers = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer agent-token') return res.writeHead(401).end();
+      if (req.method === 'POST' && req.url === '/live/events') { events.push(JSON.parse(body)); return res.writeHead(200).end('{}'); }
+      if (req.method === 'GET' && req.url.startsWith('/live/answers')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ answers }));
+      res.writeHead(404).end();
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const env = { ...process.env, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
+  const run = (root, args, input) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env });
+    let stdout = '', stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+    p.stdin.end(input ?? '');
+  });
+  try {
+    const root = tddProject();
+    await run(root, ['task', 'start', 'add']);
+    await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows']);
+    await run(root, ['task', 'ask', 'round the sum?']);
+    const self = await run(root, ['task', 'answer', '1', 'yes']);
+    assert.equal(self.status, 2);
+    assert.match(self.stderr, /only the client answers/);
+    const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).startedAt;
+    answers.push({ task, n: 1, answer: 'no, exact', by: 'Naris', at: new Date().toISOString() });
+    const waited = await run(root, ['task', 'wait', '1']);
+    assert.equal(waited.status, 0, waited.stderr);
+    assert.match(waited.stdout, /round the sum\? → no, exact/);
+    writeFileSync(join(root, 'src/core/add.test.ts'), "import { add } from './add';\n");
+    await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/add.test.ts') } }));
+    assert.deepEqual(events.map((e) => e.type), ['start', 'classify', 'ask', 'write']);
+    assert.ok(events.every((e) => e.task === task && e.request === 'add'));
+    assert.deepEqual(events[3].lines, [{ n: 1, text: "import { add } from './add';" }]);
+    assert.equal(events[3].data.test, true);
+    assert.equal(events[1].data.accept, 'the sum shows');
+  } finally {
+    server.close();
+  }
+});
