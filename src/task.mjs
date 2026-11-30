@@ -28,13 +28,14 @@
  * `quality-gate hook before-edit` (Claude Code PreToolUse) enforces it: writing source code needs a started
  * task; writing core code (tests.core) also needs the classification, validated rules and a red test.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph } from './map.mjs';
-import { changedFiles, emit, fetchAnswers, fetchRemarks, liveOf } from './live.mjs';
+import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -62,6 +63,48 @@ const inside = (paths, f) => paths.some((p) => f === p || f.startsWith(p.endsWit
 export const isTestFile = (cfg, f) => new RegExp(cfg.tests?.pattern ?? DEFAULT_TEST).test(f);
 export const isCore = (cfg, f) => inside(cfg.tests?.core ?? [], f) && !isTestFile(cfg, f);
 export const isSource = (cfg, f) => inside(cfg.sources, f);
+
+/** The fast structural checks run after each write (reuse, knowledge home, constants): the failures' messages. */
+export function writeChecks(cfg) {
+  const failed = [];
+  for (const c of (cfg.hook ?? ['reuse', 'knowledge', 'constants']).filter((x) => cfg.checks.includes(x))) {
+    const r = spawnSync(process.execPath, [new URL('./cli.mjs', import.meta.url).pathname, c], { cwd: cfg.root, encoding: 'utf8' });
+    if (r.status !== 0) failed.push(r.stderr.trim() || r.stdout.trim());
+  }
+  return failed;
+}
+
+const contentSha = (cfg, f) => (existsSync(join(cfg.root, f)) ? createHash('sha256').update(readFileSync(join(cfg.root, f))).digest('hex') : 'deleted');
+
+/** Sends one written file to the live view and remembers its content, so it is not sent twice. */
+export async function sendWrite(cfg, task, rel) {
+  task.shas = { ...(task.shas ?? {}), [rel]: contentSha(cfg, rel) };
+  saveTask(cfg, task);
+  await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), files: changedFiles(cfg, task.base), data: { test: isTestFile(cfg, rel) } });
+}
+
+/**
+ * Files the task changed outside the editor (a shell command, a script): the edit hooks never saw them. Each goes through
+ * the same gate as an edit (core code before a red test is refused), reaches the live view, and the write checks run.
+ * Returns the refused writes (they stop the command) and the check failures (to fix in the refactor, as after an edit).
+ */
+export async function catchUp(cfg, task) {
+  const unseen = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => !f.startsWith('.quality/') && contentSha(cfg, f) !== task.shas?.[f]);
+  const refusals = [];
+  for (const f of unseen) {
+    const refused = isSource(cfg, f) ? beforeWrite(cfg, join(cfg.root, f)) : null;
+    Object.assign(task, readTask(cfg) ?? task);
+    if (refused) { refusals.push(`${f} changed outside the editor, so no hook checked it: ${refused}`); await emit(cfg, task, { type: 'refused', file: f, text: refused }); continue; }
+    await sendWrite(cfg, task, f);
+  }
+  const checks = unseen.some((f) => isSource(cfg, f)) ? writeChecks(cfg) : [];
+  return { refusals, checks };
+}
+/** Stops on a refused write; tells the check failures, which the refactor must fix. */
+function stopOn({ refusals, checks }) {
+  if (refusals.length) throw new Error(`${refusals.join('\n')}\nUndo it (git checkout -- <file>), then write it again once the step allows it.`);
+  if (checks.length) console.log(`Written outside the editor, checked now:\n${checks.join('\n')}\nFix it in the refactor.\n`);
+}
 
 /** The step the task is at, and what to do next. */
 export function step(cfg, task = readTask(cfg)) {
@@ -96,7 +139,8 @@ export function beforeWrite(cfg, file) {
     if (isRule && task.kind === 'no-rule') return `The task was classified "no-rule" but ${rel} is a rule: classify it again (quality-gate task classify rule-change|new-rule …).`;
     task.testsWritten = [...new Set([...(task.testsWritten ?? []), rel])];
     if (isRule) task.rulesWritten = true;
-    task.phase = 'test';
+    // A knowledge entry is not a test: declaring a home for a constant asks for no new code.
+    if (!rel.startsWith(`${cfg.knowledge}/`)) task.phase = 'test';
     saveTask(cfg, task);
     return null;
   }
@@ -168,7 +212,10 @@ export default async function task(cfg, [sub, ...rest]) {
     await context(cfg, request);
     const head = git(cfg, 'rev-parse', 'HEAD');
     const startedAt = new Date().toISOString();
-    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
+    const base = head.status === 0 ? head.stdout.trim() : null;
+    // Changes already in the folder before the task are not the task's: only later ones are checked.
+    const shas = Object.fromEntries(changedFiles(cfg, base).map((f) => [f.file, contentSha(cfg, f.file)]));
+    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
     log(cfg, `start ${JSON.stringify(request)}`);
     await emit(cfg, readTask(cfg), { type: 'start', step: 'classify' });
     console.log(`\nTask started. Next: ${step(cfg).next}`);
@@ -253,6 +300,7 @@ export default async function task(cfg, [sub, ...rest]) {
   if (sub === 'red') {
     const s = step(cfg, current);
     if (s.name !== 'red') throw new Error(`The task is at step "${s.name}". ${s.next}`);
+    stopOn(await catchUp(cfg, current));
     const r = runTests(cfg);
     if (r.ok) throw new Error('The tests pass already: the new test asks for nothing new. Either the behaviour exists (reuse it, see task start) or the test does not test the request. Make it fail first.');
     current.phase = 'red';
@@ -264,6 +312,7 @@ export default async function task(cfg, [sub, ...rest]) {
   }
   if (sub === 'green') {
     if (!['red', 'green'].includes(current.phase)) throw new Error(`The task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
+    stopOn(await catchUp(cfg, current));
     const r = runTests(cfg);
     if (!r.ok) throw new Error(`Still red:\n${r.tail}`);
     current.phase = 'green';
@@ -276,6 +325,8 @@ export default async function task(cfg, [sub, ...rest]) {
   }
   if (sub === 'status') {
     await syncAnswers(cfg, current);
+    const { refusals, checks } = await catchUp(cfg, current);
+    if (refusals.length || checks.length) console.log([...refusals, ...checks].join('\n'));
     const s = step(cfg, current);
     console.log(`Task: ${current.request}\nKind: ${current.kind ?? '—'}  Existing: ${current.existing ?? '—'}\nAcceptance: ${current.accept ?? '—'}\nTests written: ${(current.testsWritten ?? []).join(', ') || 'none'}\nStep: ${s.name}. ${s.next}`);
     return true;
@@ -283,6 +334,7 @@ export default async function task(cfg, [sub, ...rest]) {
   if (sub === 'done') {
     const { refactored = '' } = flags(rest);
     await syncRemarks(cfg, current);
+    stopOn(await catchUp(cfg, current));
     if (openRemarks(current).length) throw new Error(`The client left remarks on your code: ${openRemarks(current).map(remarkLine).join(' / ')}. Answer each (change the code if they ask): quality-gate task reply <n> "<…>"`);
     if (current.coreWritten?.length) {
       if (!refactored) throw new Error(`The refactor is the step that makes the code good: review the code of this task (${current.coreWritten.join(', ')}) for ${REFACTOR}. Then close with --refactored "<what you changed, or why nothing needed it>".`);

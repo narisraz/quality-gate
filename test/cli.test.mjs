@@ -255,6 +255,17 @@ test('TDD: done refuses while the refactor checks still find a problem in the co
   assert.match(r.stderr, /refactor is not finished[\s\S]*`add` is defined in 2 files/);
 });
 
+test('TDD: core code written outside the editor (a shell command) before the red is caught by red', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  const r = gate(root, 'task', 'red');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /src\/core\/add\.ts changed outside the editor[\s\S]*step "red"/);
+});
+
 test('agile: a question to the client holds core code until it is answered', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');

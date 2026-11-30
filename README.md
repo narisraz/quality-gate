@@ -177,6 +177,9 @@ The routine is not left to memory. Four Claude Code hooks, committed in the proj
   refused with what to do instead. The task state (`.quality/`, git-ignored) and the rules lock cannot be written.
 - After each file, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed back to the
   model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts").
+- A file written outside the editor (a shell command, a script) escapes these hooks, so `task red`, `green`,
+  `status` and `done` read git: each file changed since the last check goes through the same gate (core code
+  written before the red is refused), reaches the live view, and the checks run.
 - With the live view on, the client can select lines of the task's code and leave a remark. The next file the
   model writes hands it the remark; the model cannot stop while a remark has no reply
   (`quality-gate task reply <n> "<…>"`), and `task done` waits for them too. Remarks and replies go in the journal.
