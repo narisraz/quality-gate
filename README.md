@@ -67,36 +67,56 @@ export default knowledge('VAT is computed in one place', {
 
 Knowledge entries are validated like rules (same lock). Comments are ignored when matching.
 
-## The senior's routine, before the checks
+## The senior's routine, as enforced steps
 
-The checks judge code after it is written. The habit they back is the one a senior developer has before writing:
+The checks judge code after it is written. The habit they back is how a senior developer works, the agile way:
+the coding agent is the developer, whoever launched it is the client, and they talk at three moments
+(acceptance, rules, demo). One small task at a time, delivered fast and reliably.
 
-1. **Look for what exists**: the catalog, the knowledge registry, the rules of the domain touched.
-2. **Classify the request**: a change to an existing rule, a new rule, or no rule at all (a screen, a wording).
-   A rule that changes or appears is validated by a human **before** the code.
-3. **Write the test first**, then the code (`tests`).
-4. **Refactor**: bring duplicated knowledge home; the ratchets show the debt went down, never up.
+```
+quality-gate task start "<request>"        1. look for what exists: validated rules, knowledge, existing code
+quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"
+(write the rule, a human validates it)     2. a rule that changes or appears is validated BEFORE any code
+(write a test)                             3. TDD: a test first…
+quality-gate task red                      4. …that must fail (tests.command); only then core code unlocks
+(write the minimum code)                   5. just enough production code to pass
+quality-gate task green                    6. the tests pass
+(refactor)                                 7. SOLID, reuse, knowledge in its home, the tests staying green
+quality-gate task done --refactored "<what you changed>"
+                                           8. refused while tests fail, while an added core line is run by no
+                                              test (code nobody asked for), or while lint/dup/reuse/knowledge/
+                                              constants still fail; prints a summary to show the client
+quality-gate task ask "<question>" / task answer <n> "<answer>"
+                                           a question for the client; core code waits for the answer
+```
+
+A new test written after green needs a new red before more production code: each piece of production code is
+asked for by a failing test. A test that passes at once is refused as red: the behaviour probably exists already.
+
+To catch added code that no test runs, give a coverage command that writes an lcov report:
+`"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
+Mutation testing on the changed files (Stryker) is the stronger check for code that runs but no test needs.
 
 ## A harness for coding agents
 
-The routine is not left to memory. Two Claude Code hooks, committed in the project's `.claude/settings.json`,
-put it in front of the model:
+The routine is not left to memory. Three Claude Code hooks, committed in the project's `.claude/settings.json`:
 
 ```json
 {
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook session-start" }] }],
+    "PreToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook before-edit" }] }],
     "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook after-edit" }] }]
   }
 }
 ```
 
-- At the start of a session, the routine above is added to the model's context.
-- After each file the model writes, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed
-  back to the model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts"), so it fixes it
-  while coding instead of at commit time.
-- `quality-gate context "<request>"` lists what already exists on a subject — validated rules, declared knowledge,
-  existing code — the first step of the routine.
+- At the start of a session, the routine and the current step are added to the model's context.
+- Before each file the model writes, the step is checked: source code needs a started task; core code
+  (`tests.core`) needs the classification, validated rules, answered questions and a red test. A skipped step is
+  refused with what to do instead. The task state (`.quality/`, git-ignored) and the rules lock cannot be written.
+- After each file, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed back to the
+  model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts").
 
 ## Configuration
 
@@ -113,7 +133,7 @@ put it in front of the model:
   "reuse": { "minShapeSize": 25, "sameNameAllowed": [] },
   "catalog": { "home": "packages/shared" },
   "deps": { "config": ".dependency-cruiser.cjs", "paths": ["packages/domain/src", "apps/web/src"] },
-  "tests": { "core": ["packages/domain/src"] },
+  "tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } },
   "constants": { "paths": ["packages/domain/src", "apps/api/src"] },
   "checks": ["rules", "lint", "deps", "dup", "reuse", "knowledge", "constants", "catalog", "tests"],
   "fast": ["rules", "lint", "reuse", "knowledge", "constants", "catalog", "tests"]

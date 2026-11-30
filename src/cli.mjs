@@ -9,7 +9,8 @@
  *   quality-gate catalog --write         regenerate catalog.md
  *   quality-gate validate <file…> --by <name>   record a human validation of rule files (commit the lock alone)
  *   quality-gate context "<request>"     what already exists on a subject: rules, knowledge, code
- *   quality-gate hook session-start|after-edit   Claude Code hooks (see README)
+ *   quality-gate task start|classify|ask|answer|red|green|status|done   the senior's routine, TDD, enforced (README)
+ *   quality-gate hook session-start|before-edit|after-edit   Claude Code hooks (see README)
  *   quality-gate export [out.json]       rules and knowledge, with their status, for a review screen
  *
  * Configuration: quality.config.json in the project root (see README).
@@ -59,6 +60,7 @@ async function main() {
     validate(cfg, rest.filter((a, k) => a !== '--by' && k !== i + 1), i >= 0 ? rest[i + 1] : undefined);
     return true;
   }
+  if (command === 'task') return (await import('./task.mjs')).default(cfg, rest);
   if (command === 'hook') return (await import('./hooks.mjs')).default(cfg, rest[0]);
   if (command === 'context') return (await import('./context.mjs')).default(cfg, rest.filter((a) => !a.startsWith('--')).join(' '));
   if (command === 'export') return (await import('./checks/export.mjs')).default(cfg, rest[0] ? { out: rest[0] } : {});
