@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skillFiles } from './skills.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWN = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
@@ -277,6 +278,7 @@ export default defineConfig({ test: { passWithNoTests: true, exclude: [...config
 
   out['docs/decisions/0001-stack.md'] = decisionText(a, scope, fr);
   out['CLAUDE.md'] = claudeText(a, scope, fr);
+  Object.assign(out, skillFiles(a.lang));
   out['README.md'] = readmeText(a, fr);
   return out;
 }

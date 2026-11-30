@@ -146,6 +146,16 @@ cannot answer its own questions. Sending uses a short timeout and never blocks t
 
 One token serves all your repositories: each event names its repository (`"repo"` in `quality.config.json`, else the `origin` remote), and the page groups the tasks by project. A new project needs no new token.
 
+## Review of the day
+
+`quality-gate review` says what the work delivered today (`--since YYYY-MM-DD` for another period): the tasks of the
+journal with the client's criterion and questions, the rules validated, the decisions, the commits and files, the known
+debt before and after, the mutation score. Every figure comes from a file or a commit. `--json` gives the data,
+`--write` keeps it in `docs/reviews/`.
+
+`quality-gate skills` writes the project's Claude Code skill `.claude/skills/bilan` (or `review` in English), also
+written by `quality-gate new`: say "fais le bilan de la journée" and any session builds the presentation from that data.
+
 ## A harness for coding agents
 
 The routine is not left to memory. Three Claude Code hooks, committed in the project's `.claude/settings.json`:

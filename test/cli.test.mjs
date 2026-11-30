@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -390,9 +390,44 @@ test('new: a project with the domain, the apps asked for, the harness and its do
   assert.ok(cfg.checks.includes('map') && cfg.checks.includes('tests'));
   assert.match(read('.claude/settings.json'), /quality-gate hook before-edit/);
   assert.match(read('CLAUDE.md'), /Démarche imposée/);
+  assert.match(read('.claude/skills/bilan/SKILL.md'), /quality-gate review --json/, 'the review skill ships with the project');
   assert.match(read('docs/decisions/0001-stack.md'), /apps\/api \(NestJS\)/);
   assert.equal(JSON.parse(read('apps/api/package.json')).dependencies['@ma-boutique/domain'], 'workspace:*');
   assert.throws(() => read('apps/web/package.json'), 'no web app when not asked');
   const again = spawnSync(process.execPath, [CLI, 'new', 'shop', '--yes', '--no-install'], { cwd: parent, encoding: 'utf8' });
   assert.equal(again.status, 2, 'never writes into a folder that is not empty');
+});
+
+test('review: what the period delivered, from the journal, the lock, the decisions, git and the baselines', () => {
+  const journal = (day, title, n) => [`# ${title}`, '', `_${day}_`, '', '**Critère d’acceptation (client)** : 21 jours en novembre', '', '**Type** : new-rule', '', '## Questions au client', '', ...Array.from({ length: n }, (_, i) => `- Question ${i + 1} ? → oui`), '', '## Tests', '', '- src/a.test.ts', '', '## Code', '', '- src/a.ts', ''].join('\n');
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], docs: { dir: 'docs', lang: 'fr' } }),
+    'quality/baseline.json': JSON.stringify({ 'a.ts::complexity::f': 14, 'b.ts::complexity::g': 12 }),
+    'docs/journal/2026-11-01-ancienne.md': journal('2026-11-01', 'Ancienne tâche', 0),
+    'src/a.ts': 'export const a = 1;\n',
+  });
+  sh(root, 'init', '-q', '-b', 'main');
+  sh(root, 'add', '-A');
+  const old = '2026-11-01T10:00:00';
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'old'], { cwd: root, env: { ...ENV, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old } });
+  writeFileSync(join(root, 'docs/journal/2026-11-30-jours.md'), journal('2026-11-30', 'Jours ouvrés', 2));
+  mkdirSync(join(root, 'docs/decisions'), { recursive: true });
+  writeFileSync(join(root, 'docs/decisions/001-csv.md'), '# 001. Export en CSV\n\n_2026-11-30_\n');
+  writeFileSync(join(root, 'quality/baseline.json'), JSON.stringify({ 'a.ts::complexity::f': 14 }));
+  writeFileSync(join(root, 'src/a.test.ts'), 'test\n');
+  writeFileSync(join(root, 'quality/rules.lock.json'), JSON.stringify({ 'src/x/rules/r.rule.test.ts': { validatedBy: 'Naris', on: '2026-11-30', sha256: 'x' } }));
+  commit(root, 'today');
+  const d = JSON.parse(gate(root, 'review', '--since', '2026-11-30', '--json').stdout);
+  assert.deepEqual(d.tasks.map((t) => [t.title, t.acceptance, t.questions.length]), [['Jours ouvrés', '21 jours en novembre', 2]]);
+  assert.deepEqual(d.rulesValidated.map((r) => r.by), ['Naris']);
+  assert.deepEqual(d.decisions.map((x) => x.title), ['001. Export en CSV']);
+  assert.equal(d.commits.length, 1);
+  assert.equal(d.work.testFiles, 1);
+  assert.deepEqual(d.debt, [{ name: 'baseline.json', before: 2, now: 1 }]);
+  const md = gate(root, 'review', '--since', '2026-11-30', '--write').stdout;
+  assert.match(md, /# Bilan depuis le 2026-11-30/);
+  assert.match(md, /baseline\.json : 2 → 1/);
+  assert.ok(existsSync(join(root, 'docs/reviews/2026-11-30.md')));
+  assert.equal(gate(root, 'skills').status, 0);
+  assert.match(readFileSync(join(root, '.claude/skills/bilan/SKILL.md'), 'utf8'), /quality-gate review --json/);
 });

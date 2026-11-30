@@ -13,6 +13,8 @@
  *   quality-gate task start|classify|ask|answer|red|green|status|done   the senior's routine, TDD, enforced (README)
  *   quality-gate map [--write]           the map of the code (docs/architecture.md) and AGENTS.md; fails when stale
   quality-gate decision "<title>"      a numbered decision record (docs/decisions/) to fill in
+ *   quality-gate review [--since <date>] [--json] [--write]   what the work delivered (today by default): tasks, rules, decisions, debt
+ *   quality-gate skills                  writes the project's Claude Code skills (.claude/skills: the review for the client)
   quality-gate hook session-start|before-edit|after-edit   Claude Code hooks (see README)
  *   quality-gate export [out.json]       rules and knowledge, with their status, for a review screen
  *
@@ -66,12 +68,14 @@ async function main() {
   }
   if (command === 'new') return (await import('./new.mjs')).default(rest);
   if (command === 'decision') return (await import('./docs.mjs')).newDecision(cfg, rest.join(' ').trim());
+  if (command === 'skills') return (await import('./skills.mjs')).default(cfg);
+  if (command === 'review') return (await import('./review.mjs')).default(cfg, rest);
   if (command === 'task') return (await import('./task.mjs')).default(cfg, rest);
   if (command === 'hook') return (await import('./hooks.mjs')).default(cfg, rest[0]);
   if (command === 'context') return (await import('./context.mjs')).default(cfg, rest.filter((a) => !a.startsWith('--')).join(' '));
   if (command === 'export') return (await import('./checks/export.mjs')).default(cfg, rest[0] ? { out: rest[0] } : {});
   if (CHECKS[command]) return runChecks(cfg, [command], flags);
-  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 19).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
+  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 21).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
   return command === 'help';
 }
 
