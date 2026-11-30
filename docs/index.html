@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>quality-gate</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Quality gates for AI-written code: human-validated business rules, TDD enforced by Claude Code hooks, duplication and reuse checks, ratchets, a live view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one 1080px column; each section = label column + content on desktop, stacked on phone.
+   Spacing scale: 4 8 12 16 24 32 48 64. The terminal stays dark in both themes. */
+:root {
+  --bg: #F4F6F9; --surface: #FFFFFF; --fg: #10172A; --muted: #55607A; --line: #D9DEE8;
+  --accent: #3346D3; --accent-soft: #E6E9FB; --pass: #1F7A4D; --stop: #B8322A;
+  --term: #0F1424; --term-fg: #DCE3F5; --term-dim: #7D88A8; --term-pass: #5BD39A; --term-stop: #FF8A7E; --term-key: #9AA8FF;
+  --display: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0B0F1D; --surface: #131A2E; --fg: #E6EAF4; --muted: #9AA4BD; --line: #263052;
+  --accent: #8E9CFF; --accent-soft: #1C2550; --pass: #4CC38A; --stop: #FF7A6E;
+  --term: #070A15; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0B0F1D; --surface: #131A2E; --fg: #E6EAF4; --muted: #9AA4BD; --line: #263052;
+  --accent: #8E9CFF; --accent-soft: #1C2550; --pass: #4CC38A; --stop: #FF7A6E;
+  --term: #070A15; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 400 16px/1.6 var(--body); margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* top bar */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+header.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+header.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding-block: var(--s3); }
+.brand { display: flex; align-items: center; gap: var(--s2); font: 800 18px/1 var(--display); color: var(--fg); text-decoration: none; white-space: nowrap; }
+.brand svg { flex: none; }
+nav.links { display: flex; gap: var(--s5); align-items: center; }
+nav.links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap; }
+nav.links a:hover { color: var(--fg); }
+nav.links .gh { color: var(--fg); }
+@media (max-width: 760px) { nav.links a:not(.gh) { display: none; } }
+
+/* hero */
+.hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: var(--s7); align-items: center; padding-block: var(--s8) var(--s7); }
+.hero h1 { font: 800 clamp(36px, 5.2vw, 56px)/1.04 var(--display); letter-spacing: -0.02em; margin: 0 0 var(--s5); text-wrap: balance; }
+.hero h1 em { font-style: normal; color: var(--accent); }
+.lede { font-size: 18px; color: var(--muted); margin: 0 0 var(--s6); max-width: 34em; }
+.install { display: flex; flex-direction: column; gap: var(--s3); }
+.cmd { display: flex; align-items: center; gap: var(--s3); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: var(--s3) var(--s4); font: 500 14px/1.4 var(--mono); min-width: 0; }
+.cmd span.p { color: var(--muted); user-select: none; }
+.cmd span.t { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.cmd button { flex: none; font: 500 12px/1 var(--body); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+.cmd button:hover { color: var(--fg); border-color: var(--muted); }
+.cta { display: flex; gap: var(--s3); margin-top: var(--s5); flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s5); border-radius: 8px; font: 600 15px/1 var(--body); text-decoration: none; white-space: nowrap; }
+.btn.primary { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary { color: #0B0F1D; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #0B0F1D; } }
+.btn.ghost { border: 1px solid var(--line); color: var(--fg); background: var(--surface); }
+
+.term { background: var(--term); color: var(--term-fg); border-radius: 12px; font: 400 13px/1.65 var(--mono); overflow: hidden; min-width: 0; box-shadow: 0 24px 48px -24px rgba(16, 23, 42, 0.45); }
+.term .head { display: flex; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid rgba(255,255,255,0.08); color: var(--term-dim); font-size: 12px; }
+.term .head i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,0.16); }
+.term .head b { margin-left: var(--s2); font-weight: 400; }
+.term pre { margin: 0; padding: var(--s4); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+.term .dim { color: var(--term-dim); } .term .ok { color: var(--term-pass); } .term .no { color: var(--term-stop); } .term .k { color: var(--term-key); }
+
+/* sections */
+section.part { border-top: 1px solid var(--line); }
+section.part > .wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s6); padding-block: var(--s8); }
+.label { font: 600 12px/1.4 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.label b { display: block; font: 800 24px/1.15 var(--display); letter-spacing: -0.01em; text-transform: none; color: var(--fg); margin-top: var(--s2); text-wrap: balance; }
+.body > p:first-child { margin-top: 0; }
+.body p { max-width: 42em; margin: 0 0 var(--s4); }
+@media (max-width: 860px) {
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: var(--s6); padding-block: var(--s7) var(--s6); }
+  section.part > .wrap { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding-block: var(--s7); }
+}
+
+/* routine */
+ol.steps { list-style: none; margin: var(--s5) 0 0; padding: 0; display: grid; gap: var(--s2); counter-reset: s; }
+ol.steps li { counter-increment: s; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s4); padding: var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+ol.steps li::before { content: counter(s); font: 600 13px/32px var(--mono); text-align: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+ol.steps li.lock::before { background: var(--stop); color: #fff; }
+ol.steps h3 { font: 600 16px/1.3 var(--body); margin: 0 0 var(--s1); }
+ol.steps p { margin: 0; color: var(--muted); font-size: 15px; }
+ol.steps .c { display: block; margin-top: var(--s2); font: 500 13px/1.4 var(--mono); color: var(--fg); overflow-x: auto; white-space: nowrap; }
+
+/* checks table */
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-top: var(--s5); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font: 600 12px/1.4 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+td:first-child { white-space: nowrap; }
+td .opt { font-size: 12px; color: var(--muted); margin-left: var(--s1); }
+
+/* proof figures */
+.figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); margin-top: var(--s5); }
+.fig { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); }
+.fig .n { font: 800 36px/1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fig .n small { font-size: 18px; color: var(--muted); font-weight: 600; margin-left: var(--s1); }
+.fig h3 { font: 600 16px/1.35 var(--body); margin: 0; }
+.fig p { margin: 0; color: var(--muted); font-size: 14px; }
+.fig.wide { grid-column: 1 / -1; }
+.debt { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
+.debt div { display: flex; flex-direction: column; gap: var(--s1); }
+.debt span { font: 800 28px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.debt em { font-style: normal; font-size: 13px; color: var(--muted); }
+.src { font-size: 12px; color: var(--muted); margin-top: var(--s4); }
+@media (max-width: 640px) { .cmd { align-items: flex-start; } .cmd span.t { white-space: normal; overflow-wrap: anywhere; } td .opt { display: block; margin: var(--s1) 0 0; } .figs { grid-template-columns: minmax(0, 1fr); } .debt { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* feature list */
+.feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin-top: var(--s5); }
+.feats div h3 { font: 600 16px/1.35 var(--body); margin: 0 0 var(--s1); }
+.feats div p { margin: 0; color: var(--muted); font-size: 15px; }
+@media (max-width: 640px) { .feats { grid-template-columns: minmax(0, 1fr); } }
+
+/* live view mock */
+.live { margin-top: var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.live .lh { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.live .lh strong { color: var(--fg); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); }
+.pill.red { background: color-mix(in srgb, var(--stop) 14%, transparent); color: var(--stop); }
+.pill.green { background: color-mix(in srgb, var(--pass) 14%, transparent); color: var(--pass); }
+.live .ev { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s4); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.live .ev:last-child { border-bottom: 0; }
+.live .ev time { font: 400 12px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.live .ev p { margin: 0; }
+.live .ask { background: var(--accent-soft); }
+.live .note { font-size: 12px; color: var(--muted); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
+
+/* start */
+.startbox { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); margin-top: var(--s5); align-items: start; }
+.startbox ul { margin: 0; padding-left: 20px; display: grid; gap: var(--s2); color: var(--muted); font-size: 15px; }
+.startbox ul b { color: var(--fg); font-weight: 600; }
+@media (max-width: 760px) { .startbox { grid-template-columns: minmax(0, 1fr); } }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6); font-size: 14px; color: var(--muted); }
+footer .wrap div { display: flex; gap: var(--s5); flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="quality-gate, home">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="4" height="18" rx="1" fill="var(--fg)"/><rect x="18" y="3" width="4" height="18" rx="1" fill="var(--fg)"/><rect x="6" y="9" width="12" height="3" rx="1" fill="var(--accent)"/></svg>
+      quality-gate
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#routine">Routine</a>
+      <a href="#checks">Checks</a>
+      <a href="#proof">Results</a>
+      <a href="#live">Live view</a>
+      <a href="#start">New project</a>
+      <a class="gh" href="https://github.com/narisraz/quality-gate">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Trust AI-written code <em>without reading all of it.</em></h1>
+        <p class="lede">A coding agent writes faster than anyone can review. quality-gate gives you checks a machine runs every time, one human step that matters (validating the business rules), and Claude Code hooks that make the agent work like a senior developer.</p>
+        <div class="install">
+          <div class="cmd"><span class="p">$</span><span class="t" id="c1">pnpm add -D @narisraz/quality-gate eslint</span><button type="button" data-copy="c1">Copy</button></div>
+          <div class="cmd"><span class="p">$</span><span class="t" id="c2">pnpm exec quality-gate check</span><button type="button" data-copy="c2">Copy</button></div>
+        </div>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/narisraz/quality-gate">View on GitHub</a>
+          <a class="btn ghost" href="https://www.npmjs.com/package/@narisraz/quality-gate">npm package</a>
+        </div>
+      </div>
+      <div class="term" role="img" aria-label="A Claude Code session where quality-gate refuses production code before the test is red, then lets it through">
+        <div class="head"><i></i><i></i><i></i><b>claude code · packages/domain</b></div>
+<pre><span class="dim">● Write packages/domain/src/due-date.ts</span>
+<span class="no">quality-gate refused this write:</span> packages/domain/src/due-date.ts is core code and the task is at step "red". Prove the test fails: quality-gate task red. Core code stays locked until the test is red.
+
+<span class="dim">● Bash</span> <span class="k">quality-gate task red</span>
+<span class="dim">  FAIL  due date is 30 days after the invoice date</span>
+Red, as expected. Next: Write the MINIMUM production code that makes the failing test pass, nothing more.
+
+<span class="dim">● Write packages/domain/src/due-date.ts</span>
+<span class="ok">✓</span> written
+
+<span class="dim">● Bash</span> <span class="k">quality-gate task green</span>
+<span class="ok">Green.</span> Refactor now: this is where the code becomes good (SOLID).</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="routine">
+    <div class="wrap">
+      <div class="label">How it works<b>The senior's routine, as enforced steps</b></div>
+      <div class="body">
+        <p>The agent is the developer; whoever launches it is the client. A hook before each file the agent writes checks the current step and refuses the one it skips, with what to do instead. Small tasks, shown to the client one by one.</p>
+        <ol class="steps">
+          <li><div><h3>Look for what exists</h3><p>Validated rules, registered knowledge and existing code come back before any line is written.</p><span class="c">quality-gate task start "&lt;request&gt;"</span></div></li>
+          <li><div><h3>Split a vague request into stories</h3><p>The client validates the order, the wording and how each story will be checked. No code before that.</p><span class="c">quality-gate task plan --story "…" --accept "…"</span></div></li>
+          <li><div><h3>Agree on the criterion before the code</h3><p>The client confirms the acceptance criterion and gives one concrete example. That example becomes the first test.</p><span class="c">quality-gate task classify new-rule --accept "…"</span></div></li>
+          <li><div><h3>A human validates the business rule</h3><p>A rule that appears or changes is written in plain words with examples and properties, then validated before any code.</p><span class="c">quality-gate validate &lt;rule&gt; --by &lt;name&gt;</span></div></li>
+          <li class="lock"><div><h3>Red: a failing test first</h3><p>Core code stays locked until a test fails. A test that passes at once is refused: the behaviour probably exists.</p><span class="c">quality-gate task red</span></div></li>
+          <li><div><h3>Green: the minimum code</h3><p>Just enough production code to pass. More behaviour needs a new red test.</p><span class="c">quality-gate task green</span></div></li>
+          <li><div><h3>Refactor, tests staying green</h3><p>SOLID, reuse, knowledge in its home, tests a human reads at a glance.</p></div></li>
+          <li><div><h3>Done, with the proof</h3><p>Refused while a test fails, while an added line is run by no test, or while a check fails. Writes the journal and a summary for the client.</p><span class="c">quality-gate task done --refactored "…"</span></div></li>
+        </ol>
+        <p style="margin-top: var(--s5)">For a test that guards code which already works (a race, a lock, a limit), <code>task guard</code> plants a bug in the code: the tests must turn red, then the file is put back.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="checks">
+    <div class="wrap">
+      <div class="label">One command<b>Checks in front of every commit and deploy</b></div>
+      <div class="body">
+        <p>On an existing project, <code>quality-gate init</code> records today's debt once. Every check is then a ratchet: the debt may only shrink, new code cannot be worse than existing code, and nothing needs fixing on day one.</p>
+        <div class="tablebox">
+          <table>
+            <thead><tr><th>Check</th><th>Fails when</th></tr></thead>
+            <tbody>
+              <tr><td><code>rules</code></td><td>a business rule a human validated changed, or a validation commit also touches other files</td></tr>
+              <tr><td><code>lint</code></td><td>a new file, function or branch goes over your ESLint limits, or a known one grows</td></tr>
+              <tr><td><code>deps</code></td><td>a dependency breaks your layers, purity or cycle rules (dependency-cruiser)</td></tr>
+              <tr><td><code>dup</code></td><td>a new copy-paste between two files appears (jscpd)</td></tr>
+              <tr><td><code>reuse</code></td><td>a function name is defined in a second file, or has the same shape as another function</td></tr>
+              <tr><td><code>knowledge</code></td><td>a sign of a registered piece of knowledge (a tax rate, a date format) appears outside its home file</td></tr>
+              <tr><td><code>catalog</code></td><td>the list of existing helpers an AI reads before writing one is stale</td></tr>
+              <tr><td><code>tests</code><span class="opt">opt-in</span></td><td>a commit changes core code without changing a test or a rule</td></tr>
+              <tr><td><code>constants</code><span class="opt">opt-in</span></td><td>a new bare constant (a rate, a limit, a regex) appears outside a knowledge home</td></tr>
+              <tr><td><code>readable</code><span class="opt">opt-in</span></td><td>a new test is longer than 15 lines or named by fewer than 3 words</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top: var(--s5)">It runs anywhere: a pre-commit hook with <code>check --fast</code>, the first step of the host's build command (Vercel, Fly, Render, Cloudflare Pages), and your CI. It needs no git checkout and no network.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="proof">
+    <div class="wrap">
+      <div class="label">On real projects<b>What it caught and measured</b></div>
+      <div class="body">
+        <p>Two products run with quality-gate today: Lanja, a bookkeeping assistant for small businesses, and Kitra, an app to book football pitches.</p>
+        <div class="figs">
+          <div class="fig"><div class="n">78.36<small>%</small></div><h3>Mutation score of Lanja's domain</h3><p>Stryker plants bugs in the business code and the tests must catch them. The score stayed identical after every test was rewritten to be readable.</p></div>
+          <div class="fig"><div class="n">17</div><h3>Rules and knowledge entries validated by a human</h3><p>Each one is locked by its hash. Changing a validated rule fails the gate until it is validated again.</p></div>
+          <div class="fig"><div class="n">1<small>Ar</small></div><h3>The bug a Dafny proof found</h3><p>Above 2<sup>53</sup>, an entry unbalanced by one ariary was accepted (float rounding). Lanja's ledger core is now proven for every input and compiled from Dafny.</p></div>
+          <div class="fig"><div class="n">25<small>turns</small></div><h3>A real task, end to end, for $0.82</h3><p>A Claude Code agent took a feature on a copy of Lanja and followed every step of the routine under the hooks.</p></div>
+          <div class="fig wide"><h3>Kitra's existing debt, frozen on day one</h3>
+            <div class="debt">
+              <div><span>915</span><em>lint findings</em></div>
+              <div><span>430</span><em>copy-pastes</em></div>
+              <div><span>1,002</span><em>duplicate functions</em></div>
+              <div><span>227</span><em>bare constants</em></div>
+            </div>
+            <p>These figures may only go down. Every new line of code is held to zero.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="live">
+    <div class="wrap">
+      <div class="label">Pair programming<b>Follow the agent live, answer from your screen</b></div>
+      <div class="body">
+        <p>Each step of the task and each file written reach a follow-up page, served by <a href="https://equipe-agents.fly.dev/suivi">equipe-agents</a>, with the diff since the task started. One token serves all your repositories; parallel sessions on the cloud or your own machine stay apart.</p>
+        <div class="live" aria-label="Example of the live view">
+          <div class="lh"><span><strong>Invoice due date</strong> · cloud · branch main</span><span class="pill">waiting for the client</span></div>
+          <div class="ev"><time>09:12</time><p>Task started: "each invoice shows its due date"</p></div>
+          <div class="ev ask"><time>09:13</time><p><b>Question:</b> confirm the criterion "due 30 days after the invoice date", and give one example.</p></div>
+          <div class="ev"><time>09:15</time><p><span class="pill red">red</span> 1 test fails: due date is 30 days after the invoice</p></div>
+          <div class="ev"><time>09:17</time><p><span class="pill green">green</span> tests pass · 2 files changed, +41 −3</p></div>
+          <div class="note">Example screen. The questions, steps and files come from the agent's hooks as they happen.</div>
+        </div>
+        <div class="feats">
+          <div><h3>Questions go to you</h3><p>A <code>task ask</code> question shows up on your page. With the live view on, the agent cannot answer its own questions.</p></div>
+          <div><h3>Remarks on lines of code</h3><p>Select lines and leave a remark. The agent cannot stop or close the task until it replies.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="docs">
+    <div class="wrap">
+      <div class="label">No bus factor<b>Documentation written as the work goes</b></div>
+      <div class="body">
+        <div class="feats" style="margin-top: 0">
+          <div><h3>A journal per task</h3><p>The request, the client's criterion, what was reused, questions and answers, tests, code and refactor, committed with the code.</p></div>
+          <div><h3>A map of the code</h3><p><code>docs/architecture.md</code> with the modules and their imports, validated rules and knowledge homes, regenerated at each task.</p></div>
+          <div><h3>Decision records</h3><p>A task that adds a module or a dependency cannot close without a short record: context, choice, alternatives.</p></div>
+          <div><h3>Review of the day</h3><p><code>quality-gate review</code> lists what was delivered, the rules validated, the debt before and after, the mutation score. Every figure comes from a file or a commit.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="start">
+    <div class="wrap">
+      <div class="label">New project<b>Everything from the first commit</b></div>
+      <div class="body">
+        <p>A few questions (name, web app, API, docs language, GitHub repository, live view), then a pnpm monorepo where <code>pnpm verify</code> passes at once.</p>
+        <div class="startbox">
+          <div class="cmd"><span class="p">$</span><span class="t" id="c3">npm create @narisraz my-project</span><button type="button" data-copy="c3">Copy</button></div>
+          <ul>
+            <li><b>packages/domain</b>, the only home of the business rules, with Vite + React and NestJS apps when asked for</li>
+            <li><b>The gate</b> with every check on, mutation testing, pre-commit hook, CI and baselines at zero</li>
+            <li><b>The harness</b>: Claude Code hooks, <code>CLAUDE.md</code> and <code>AGENTS.md</code> with the routine</li>
+            <li><b>The docs</b>: architecture map, journal and the first decision record</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MIT license · Node 20 or later</span>
+    <div>
+      <a href="https://github.com/narisraz/quality-gate">GitHub</a>
+      <a href="https://www.npmjs.com/package/@narisraz/quality-gate">npm</a>
+      <a href="https://github.com/narisraz/quality-gate#readme">Documentation</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var el = document.getElementById(b.getAttribute('data-copy'));
+    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); };
+    var select = function () { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+    try { navigator.clipboard.writeText(el.textContent).then(done, select); } catch (e) { select(); }
+  });
+});
+</script>
+</body>
+</html>
