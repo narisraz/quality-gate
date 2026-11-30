@@ -22,7 +22,8 @@ pnpm exec quality-gate check --fast   # the pre-commit subset, a few seconds
 | `knowledge` | a tell-tale sign of a registered piece of knowledge (a tax rate, a date format…) appears outside its home file |
 | `catalog` | `catalog.md`, the list of existing helpers an AI reads before writing one, is stale |
 
-Every check is a **ratchet**: today's debt is recorded once (`--init`) in the project's state folder and may only
+On an existing project, `quality-gate init` records today's debt once (lint, duplication, reuse, knowledge) and
+writes the catalog. Every check is then a **ratchet**: that debt sits in the project's state folder and may only
 shrink (`--shrink` after fixing). New code cannot be worse than existing code, and nothing needs fixing on day one.
 
 ## Business rules, validated by a human

@@ -68,3 +68,18 @@ test('a validated rule that changes fails until it is validated again', () => {
   assert.match(r.stderr, /changed after it was validated/);
   assert.notEqual(gate(root, 'validate', 'src/domain/rules/sum.rule.test.ts').status, 0, '--by is required');
 });
+
+test('init records today\'s debt once, then new debt still fails', () => {
+  const copy = Array.from({ length: 12 }, (_, i) => `  const v${i} = list.map((x) => x * ${i}).filter((x) => x > ${i}).reduce((a, b) => a + b, 0);`).join('\n');
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['dup', 'reuse', 'catalog'] }),
+    'src/a.ts': `export function first(list: number[]) {\n${copy}\n  return v0;\n}\n`,
+    'src/b.ts': `export function second(list: number[]) {\n${copy}\n  return v1;\n}\n`,
+  });
+  assert.equal(gate(root, 'check').status, 1, 'copies fail before init');
+  assert.equal(gate(root, 'init').status, 0);
+  assert.equal(gate(root, 'check').status, 0, 'known debt passes');
+  assert.notEqual(gate(root, 'init').status, 0, 'init is refused once baselines exist');
+  writeFileSync(join(root, 'src/c.ts'), `export function third(list: number[]) {\n${copy}\n  return v2;\n}\n`);
+  assert.equal(gate(root, 'dup').status, 1, 'a new copy fails');
+});

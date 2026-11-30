@@ -2,12 +2,14 @@
  * ESLint with a ratchet. Existing debt is listed in baseline.json (file, rule, function → current value):
  * it may stay or shrink, never grow, and no new violation is accepted. Limits live in the project's ESLint config.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, relative } from 'node:path';
 import { run } from '../tools.mjs';
 
-export default function lint(cfg, { shrink } = {}) {
+export default function lint(cfg, { shrink, args = [] } = {}) {
   const BASELINE = cfg.statePath('baseline.json');
+  const init = args.includes('--init');
+  if (init && existsSync(BASELINE)) throw new Error(`${cfg.stateRel('baseline.json')} exists: a baseline is created once, then it can only shrink (--shrink).`);
   const out = run('eslint', ['.', '-f', 'json'], { root: cfg.root });
   /** "Function 'Chiffres' has a complexity of 38." → key "...::complexity::Chiffres", value 38 */
   const found = new Map();
@@ -21,6 +23,15 @@ export default function lint(cfg, { shrink } = {}) {
       if (!Number.isFinite(value)) hard.push(`${where} ${m.ruleId}: ${m.message}`);
       else found.set(`${file}::${m.ruleId}::${name}`, { value, where, message: m.message });
     }
+  }
+  if (init) {
+    if (hard.length) {
+      console.error(`✗ These rules have no measurable value, so they cannot be baselined: fix them or turn them off first.\n${hard.map((p) => `  ${p}`).join('\n')}`);
+      return false;
+    }
+    mkdirSync(dirname(BASELINE), { recursive: true });
+    writeFileSync(BASELINE, JSON.stringify(Object.fromEntries([...found].map(([k, v]) => [k, v.value]).sort()), null, 2) + '\n');
+    console.log(`Baseline created: ${found.size} known items in ${cfg.stateRel('baseline.json')}.`);
   }
   const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : {};
   const problems = [...hard];
