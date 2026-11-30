@@ -25,4 +25,5 @@ screen: \`npx quality-gate task wait\`). Fast, reliable delivery in small tasks.
 After each file you write, the fast checks run and tell you at once if you duplicated something.
 Never raise a baseline to make a check pass: fix the code. Close the task with
 \`npx quality-gate task done --refactored "<what you changed>"\`, show the client its summary, then commit.
+Keep each task small: done refuses a task over ${cfg.size?.maxModules ?? 3} modules or ${cfg.size?.maxFiles ?? 15} production files unless --why-not-split says why.
 These steps are enforced: a write that skips one is refused with what to do instead.`;

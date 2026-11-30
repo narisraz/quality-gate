@@ -13,7 +13,7 @@
  *   (write the minimum code)                6. just enough production code to pass
  *   quality-gate task green                 7. the tests must pass
  *   (refactor: SOLID, reuse, knowledge home) 8. the step that makes the code good, while the tests stay green
- *   quality-gate task done --refactored "<what you changed, or why nothing>"
+ *   quality-gate task done --refactored "<what you changed, or why nothing>" [--why-not-split "<why one task>"]
  *                                           close: refused while tests fail, while an added core line is run by
  *                                           no test (tests.coverage), or while the refactor checks fail
  *
@@ -37,7 +37,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileS
 import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
-import map, { moduleGraph } from './map.mjs';
+import map, { moduleGraph, moduleOf } from './map.mjs';
 import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, FULL, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
@@ -108,6 +108,16 @@ export async function catchUp(cfg, task) {
   const checks = unseen.some((f) => isSource(cfg, f)) ? writeChecks(cfg) : [];
   return { refusals, checks };
 }
+/** The production code a task changed (tests left out) and the modules it falls in: a task too big to check at a glance should have been split. */
+export function taskSize(cfg, task) {
+  const files = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => isSource(cfg, f) && !isTestFile(cfg, f));
+  return { files, modules: [...new Set(files.map((f) => moduleOf(cfg, f)))].sort() };
+}
+function tooBig(cfg, { files, modules }) {
+  return modules.length > cfg.size.maxModules || files.length > cfg.size.maxFiles;
+}
+const sizeLine = ({ files, modules }) => `${modules.length} modules, ${files.length} files`;
+
 /** Stops on a refused write; tells the check failures, which the refactor must fix. */
 function stopOn({ refusals, checks }) {
   if (refusals.length) throw new Error(`${refusals.join('\n')}\nUndo it (git checkout -- <file>), then write it again once the step allows it.`);
@@ -407,7 +417,7 @@ export default async function task(cfg, [sub, ...rest]) {
     return true;
   }
   if (sub === 'done') {
-    const { refactored = '' } = flags(rest);
+    const { refactored = '', 'why-not-split': whyNotSplit = '' } = flags(rest);
     await syncRemarks(cfg, current);
     stopOn(await catchUp(cfg, current));
     if (openRemarks(current).length) throw new Error(`The client left remarks on your code: ${openRemarks(current).map(remarkLine).join(' / ')}. Answer each (change the code if they ask): quality-gate task reply <n> "<…>"`);
@@ -422,6 +432,10 @@ export default async function task(cfg, [sub, ...rest]) {
       const problems = refactorProblems(cfg);
       if (problems.length) throw new Error(`The refactor is not finished:\n${problems.join('\n')}\nFix it (tests staying green), then close again.`);
     }
+    const size = taskSize(cfg, current);
+    const big = tooBig(cfg, size);
+    if (big && !whyNotSplit) throw new Error(`This task is too big for the client to check at a glance: ${sizeLine(size)} (at most ${cfg.size.maxModules} modules and ${cfg.size.maxFiles} files): ${size.modules.join(', ')}. Next time, split the request into small stories first: quality-gate task plan. To close this one, say why it could not be split: --why-not-split "<…>".`);
+    if (big) current.notSplit = `${sizeLine(size)}: ${whyNotSplit}`;
     const newDecisions = decisionFiles(cfg).filter((f) => !(current.decisions ?? []).includes(f));
     const changes = structureChanges(cfg, current, moduleGraph(cfg).modules.map(([m]) => m));
     if (changes.length && !newDecisions.length) throw new Error(`This task changes the structure (${changes.join('; ')}). Record why so the next developer knows: quality-gate decision "<title>", fill it in, then close again.`);
@@ -440,6 +454,7 @@ export default async function task(cfg, [sub, ...rest]) {
       `  Tests:      ${(current.testsWritten ?? []).join(', ') || 'none'}`,
       `  Code:       ${(current.coreWritten ?? []).join(', ') || 'none'}`,
       `  Refactor:   ${refactored || '—'}`,
+      ...(current.notSplit ? [`  Not split:  ${current.notSplit}`] : []),
       ...(current.guards ?? []).map((g) => `  Guards:     ${guardLine(g)}`),
       ...(current.questions ?? []).map((q) => `  Asked:      ${q.question} → ${q.answer}`),
       ...(current.remarks ?? []).map((r) => `  Remark:     ${remarkLine(r)} → ${r.reply}`),

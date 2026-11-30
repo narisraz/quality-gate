@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -225,6 +225,26 @@ test('TDD: core code stays locked until a task is classified and its test is red
   const done = gate(root, 'task', 'done', '--refactored', 'nothing to split: one pure function');
   assert.equal(done.status, 0);
   assert.match(done.stdout, /Show this to the client[\s\S]*Acceptance: the sum shows[\s\S]*Refactor:   nothing to split/);
+});
+
+test('size: a task that touches more modules than size.maxModules is refused at done, unless the agent says why it was not split', () => {
+  const root = tddProject();
+  const modules = ['billing', 'stock', 'users', 'mail'];
+  const writeModules = (value) => { for (const m of modules) { mkdirSync(join(root, 'src', m), { recursive: true }); writeFileSync(join(root, 'src', m, 'index.ts'), `export const ${m} = ${value};\n`); } };
+  writeModules(1);
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'four modules'], { cwd: root });
+  gate(root, 'task', 'start', 'rework billing, stock, users and mail');
+  classify(root, 'no-rule', '--existing', 'the four modules', '--accept', 'each module still works');
+  writeModules(2);
+  const tooBig = gate(root, 'task', 'done');
+  assert.equal(tooBig.status, 2);
+  assert.match(tooBig.stderr, /4 modules[\s\S]*src\/billing[\s\S]*quality-gate task plan[\s\S]*--why-not-split/);
+  const done = gate(root, 'task', 'done', '--why-not-split', 'one rename across the four');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /Not split:  4 modules, 4 files: one rename across the four/);
+  const journal = readdirSync(join(root, 'docs/journal')).map((f) => readFileSync(join(root, 'docs/journal', f), 'utf8')).join('');
+  assert.match(journal, /one rename across the four/);
 });
 
 function guardProject() {

@@ -98,6 +98,9 @@ the coding agent is the developer, whoever launched it is the client, and they t
 ```
 quality-gate task start "<request>"        1. look for what exists: validated rules, knowledge, existing code
 quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"
+                                           the client is asked to confirm the acceptance ("yes", or a correction:
+                                           then classify again) and to give one concrete example, which becomes
+                                           the first test; no test is written before both answers
 (write the rule, a human validates it)     2. a rule that changes or appears is validated BEFORE any code
 (write a test)                             3. TDD: a test first…
 quality-gate task red                      4. …that must fail (tests.command); only then core code unlocks
@@ -107,7 +110,10 @@ quality-gate task green                    6. the tests pass
 quality-gate task done --refactored "<what you changed>"
                                            8. refused while tests fail, while an added core line is run by no
                                               test (code nobody asked for), or while lint/dup/reuse/knowledge/
-                                              constants/readable still fail; prints a summary to show the client
+                                              constants/readable still fail; prints a summary to show the client.
+                                              A task over size.maxModules modules (3) or size.maxFiles production
+                                              files (15) is refused unless --why-not-split "<why>" says why it is
+                                              one task (kept in the journal): small tasks, the client checks each
 quality-gate task ask "<question>" / task answer <n> "<answer>"
                                            a question for the client; core code waits for the answer
                                            (an option such as --help is refused, never sent as a question)
@@ -221,6 +227,7 @@ The routine is not left to memory. Four Claude Code hooks, committed in the proj
   "tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } },
   "constants": { "paths": ["packages/domain/src", "apps/api/src"] },
   "readable": { "maxLines": 15, "minWords": 3 },
+  "size": { "maxModules": 3, "maxFiles": 15 },
   "live": { "url": "https://equipe-agents.fly.dev" },
   "docs": { "dir": "docs", "lang": "fr" },
   "map": { "depth": 4 },

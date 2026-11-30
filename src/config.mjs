@@ -31,6 +31,7 @@ export const DEFAULTS = {
   constants: { paths: null },
   /** `readable` check: a test is at most `maxLines` lines long and named by `minWords` words or more. */
   readable: { maxLines: 15, minWords: 3 },
+  size: { maxModules: 3, maxFiles: 15 },
   /** Documentation written as the work goes: the journal of each task, decisions, the map of the code. */
   docs: { dir: 'docs', lang: 'en', journal: true },
   /** `map` check: modules are folders cut to this many path segments. */
@@ -52,6 +53,6 @@ export function loadConfig(cwd = process.cwd()) {
   const root = findRoot(cwd);
   const file = join(root, 'quality.config.json');
   const own = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps }, tests: { ...DEFAULTS.tests, ...own.tests }, constants: { ...DEFAULTS.constants, ...own.constants }, readable: { ...DEFAULTS.readable, ...own.readable }, docs: { ...DEFAULTS.docs, ...own.docs }, map: { ...DEFAULTS.map, ...own.map } };
+  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps }, tests: { ...DEFAULTS.tests, ...own.tests }, constants: { ...DEFAULTS.constants, ...own.constants }, readable: { ...DEFAULTS.readable, ...own.readable }, size: { ...DEFAULTS.size, ...own.size }, docs: { ...DEFAULTS.docs, ...own.docs }, map: { ...DEFAULTS.map, ...own.map } };
   return { ...cfg, root, statePath: (name) => join(root, cfg.state, name), stateRel: (name) => join(cfg.state, name) };
 }

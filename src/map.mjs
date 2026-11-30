@@ -32,7 +32,7 @@ function workspacePackages(cfg) {
 }
 
 /** The module a path belongs to: its folder, cut to `map.depth` segments. */
-const moduleOf = (cfg, path) => dirname(path).split('/').slice(0, cfg.map?.depth ?? 3).join('/');
+export const moduleOf = (cfg, path) => dirname(path).split('/').slice(0, cfg.map?.depth ?? 3).join('/');
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
 
