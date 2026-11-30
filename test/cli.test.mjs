@@ -120,6 +120,24 @@ test('core code changed without a test fails, with a test or a declared refactor
   assert.match(ok.stdout, /declared as refactors:\n  commit \w+: type annotation only/);
 });
 
+test('readable tests: a new test that is too long or not named by a sentence fails, known ones are recorded', () => {
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['readable'], readable: { maxLines: 3 } }),
+    'src/old.test.ts': "import { it } from 'vitest';\nit('old and long', () => {\n  a();\n  b();\n  c();\n  d();\n});\n",
+    'src/good.test.ts': "it('adds two numbers', () => {\n  expect(1 + 1).toBe(2);\n});\nit.each([[1]])('keeps %d as it is', (n) => expect(n).toBe(n));\n",
+    'src/helpers/setup.ts': 'export const nothing = () => {\n  a();\n  b();\n  c();\n  d();\n};\n',
+  });
+  assert.equal(gate(root, 'readable').status, 1, 'existing debt before init');
+  assert.equal(gate(root, 'readable', '--init').status, 0);
+  assert.equal(gate(root, 'readable').status, 0);
+  writeFileSync(join(root, 'src/new.test.ts'), "it('sum', () => { a(); });\ntest.each([[1]])('a long new test here', () => {\n  a();\n  b();\n  c();\n  d();\n});\n");
+  const r = gate(root, 'readable');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/new\.test\.ts:1 "sum": name it with a sentence/);
+  assert.match(r.stderr, /src\/new\.test\.ts:2 "a long new test here": 4 lines/);
+  assert.doesNotMatch(r.stderr, /good\.test|setup\.ts/);
+});
+
 test('a new bare-value constant fails outside a knowledge home', () => {
   const entry = `import { knowledge } from '${KNOWLEDGE}';\nexport default knowledge('VAT', { why: 'one rate', home: 'src/vat.ts', forbidden: [{ pattern: 'never', meaning: 'x' }] });\n`;
   const root = project({

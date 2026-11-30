@@ -40,7 +40,7 @@ import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
-const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain';
+const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
 const DEFAULT_TEST = '(\\.test\\.[cm]?[jt]sx?$)|(/rules/)|(/test/)';
 
 const taskFile = (cfg) => join(cfg.root, '.quality', 'task.json');
@@ -67,7 +67,7 @@ export const isSource = (cfg, f) => inside(cfg.sources, f);
 /** The fast structural checks run after each write (reuse, knowledge home, constants): the failures' messages. */
 export function writeChecks(cfg) {
   const failed = [];
-  for (const c of (cfg.hook ?? ['reuse', 'knowledge', 'constants']).filter((x) => cfg.checks.includes(x))) {
+  for (const c of (cfg.hook ?? ['reuse', 'knowledge', 'constants', 'readable']).filter((x) => cfg.checks.includes(x))) {
     const r = spawnSync(process.execPath, [new URL('./cli.mjs', import.meta.url).pathname, c], { cwd: cfg.root, encoding: 'utf8' });
     if (r.status !== 0) failed.push(r.stderr.trim() || r.stdout.trim());
   }

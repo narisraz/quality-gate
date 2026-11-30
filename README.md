@@ -44,6 +44,7 @@ It installs, records the empty baselines, writes the map and makes the first com
 | `catalog` | `catalog.md`, the list of existing helpers an AI reads before writing one, is stale |
 | `tests` (opt-in) | a commit changes core code (`tests.core`) without changing a test or a rule; a pure refactor says `No-test-change: <why>` in its message and is listed |
 | `constants` (opt-in) | a new top-level constant with a bare value (a rate, a limit, a regex) appears outside the home of a declared knowledge entry |
+| `readable` (opt-in) | a new test a human cannot read at a glance: longer than `readable.maxLines` lines (15) or named by fewer than `readable.minWords` words (3); known tests in `known-unreadable-tests.json` (ratchet) |
 
 On an existing project, `quality-gate init` records today's debt once (lint, duplication, reuse, knowledge) and
 writes the catalog. Every check is then a **ratchet**: that debt sits in the project's state folder and may only
@@ -175,7 +176,7 @@ The routine is not left to memory. Four Claude Code hooks, committed in the proj
 - Before each file the model writes, the step is checked: source code needs a started task; core code
   (`tests.core`) needs the classification, validated rules, answered questions and a red test. A skipped step is
   refused with what to do instead. The task state (`.quality/`, git-ignored) and the rules lock cannot be written.
-- After each file, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed back to the
+- After each file, `reuse`, `knowledge`, `constants` and `readable` run (a few seconds). A problem is handed back to the
   model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts").
 - A file written outside the editor (a shell command, a script) escapes these hooks, so `task red`, `green`,
   `status` and `done` read git: each file changed since the last check goes through the same gate (core code

@@ -17,6 +17,12 @@ export function sourceFiles(cfg) {
   return listFiles(cfg).filter((f) => /\.tsx?$/.test(f) && !NOT_SOURCE.some((r) => r.test(f))).sort();
 }
 
+/** Test files tracked by git (what `tests.pattern` counts as a test), TypeScript or JavaScript. */
+export function testFiles(cfg) {
+  const pattern = new RegExp(cfg.tests?.pattern ?? '(\\.test\\.[cm]?[jt]sx?$)');
+  return listFiles(cfg).filter((f) => /\.[cm]?[jt]sx?$/.test(f) && pattern.test(f) && !/\.d\.ts$/.test(f)).sort();
+}
+
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.stryker-tmp', '.pieces', 'reports', '.git']);
 
 /** git ls-files where there is a git checkout; a plain walk on build hosts that ship the code without .git. */

@@ -15,7 +15,9 @@ screen: \`npx quality-gate task wait\`). Fast, reliable delivery in small tasks.
    lines that no test runs${cfg.tests?.core?.length ? ` (core code: ${cfg.tests.core.join(', ')})` : ''}.
 4. Refactor while green, the step that makes the code good: one reason to change per function and module,
    no I/O in core logic, small functions, import instead of copying, knowledge in its home (${cfg.knowledge}/),
-   product constants (rates, limits, formats) in the home of a knowledge entry.
+   product constants (rates, limits, formats) in the home of a knowledge entry. Refactor the tests too: a human
+   reads each test at a glance, one behaviour per test named by a sentence, short (${cfg.readable?.maxLines ?? 15} lines at most),
+   setup in helpers named with the words of the business, each expected value explained by its calculation.
 5. A task that adds a module or a dependency records why: \`npx quality-gate decision "<title>"\` and fill it in.
    Closing the task writes its journal entry and refreshes the map of the code (${cfg.docs?.dir ?? 'docs'}/architecture.md).
 After each file you write, the fast checks run and tell you at once if you duplicated something.
