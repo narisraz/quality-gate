@@ -4,7 +4,8 @@
  * cannot answer its own questions.
  *
  *   QUALITY_GATE_LIVE_URL    the server (or "live": { "url" } in quality.config.json)
- *   QUALITY_GATE_LIVE_TOKEN  an agent token of the project on that server (never committed)
+ *   QUALITY_GATE_LIVE_TOKEN  an agent token on that server (never committed); one token serves all your repositories,
+ *                            each task carries its repository ("repo" in quality.config.json, else the origin remote)
  *
  * Sending never blocks the work: a short timeout, and a failure is ignored.
  */
@@ -35,6 +36,14 @@ export function agentOf(cfg) {
   return { where, ...(b.status === 0 ? { branch: b.stdout.trim() } : {}) };
 }
 
+/** The repository (owner/name): "repo" in quality.config.json, else the origin remote. One token then serves every repository. */
+export function repoOf(cfg) {
+  if (cfg.repo) return cfg.repo;
+  const r = git(cfg, 'remote', 'get-url', 'origin');
+  const m = r.status === 0 ? r.stdout.trim().match(/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/) : null;
+  return m ? `${m[1]}/${m[2]}` : undefined;
+}
+
 /** Sends one event of the task; never throws. */
 export async function emit(cfg, task, event) {
   const live = liveOf(cfg);
@@ -43,7 +52,7 @@ export async function emit(cfg, task, event) {
     await fetch(`${live.url}/live/events`, {
       method: 'POST',
       headers: headers(live),
-      body: JSON.stringify({ task: taskId(task), request: task.request, agent: agentOf(cfg), ...(cfg.repo ? { repo: cfg.repo } : {}), ...event }),
+      body: JSON.stringify({ task: taskId(task), request: task.request, agent: agentOf(cfg), ...(repoOf(cfg) ? { repo: repoOf(cfg) } : {}), ...event }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch { /* the live view is a convenience: the work goes on */ }

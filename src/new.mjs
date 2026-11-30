@@ -378,8 +378,8 @@ Répondre en français. Code technique en anglais ou en français, au choix du p
 
 function readmeText(a, fr) {
   const live = a.live ? (fr
-    ? `\n## Suivi en direct\nLes sessions Claude Code envoient leurs étapes à ${a.live}/suivi. Chaque session a besoin de \`QUALITY_GATE_LIVE_TOKEN\` (un jeton d'agent du projet, jamais commité).\n`
-    : `\n## Live follow-up\nClaude Code sessions send their steps to ${a.live}/suivi. Each session needs \`QUALITY_GATE_LIVE_TOKEN\` (an agent token of the project, never committed).\n`) : '';
+    ? `\n## Suivi en direct\nLes sessions Claude Code envoient leurs étapes à ${a.live}/suivi. Chaque session a besoin de \`QUALITY_GATE_LIVE_TOKEN\` (ton jeton d'agent, le même pour tous tes projets, jamais commité).\n`
+    : `\n## Live follow-up\nClaude Code sessions send their steps to ${a.live}/suivi. Each session needs \`QUALITY_GATE_LIVE_TOKEN\` (your agent token, the same for all your projects, never committed).\n`) : '';
   return fr ? `# ${a.name}
 
 - \`pnpm verify\` : tout ce que la CI vérifie.
@@ -423,7 +423,7 @@ export default async function create(args) {
     ...(a.install ? [] : ['pnpm install && pnpm exec quality-gate init && pnpm exec quality-gate map --write']),
     'pnpm verify',
     ...(a.repo ? [`git remote add origin git@github.com:${a.repo}.git && git push -u origin main`] : []),
-    ...(a.live ? [a.lang === 'fr' ? 'export QUALITY_GATE_LIVE_TOKEN=<jeton d’agent du projet>   # suivi en direct' : 'export QUALITY_GATE_LIVE_TOKEN=<agent token of the project>   # live follow-up'] : []),
+    ...(a.live ? [a.lang === 'fr' ? 'export QUALITY_GATE_LIVE_TOKEN=<ton jeton d’agent, le même pour tous tes projets>   # suivi en direct' : 'export QUALITY_GATE_LIVE_TOKEN=<your agent token, the same for all projects>   # live follow-up'] : []),
     a.lang === 'fr' ? 'claude   # puis : npx quality-gate task start "<la demande>"' : 'claude   # then: npx quality-gate task start "<the request>"',
   ];
   const ready = `${a.lang === 'fr' ? 'Prêt' : 'Ready'}.\n${next.map((l) => `  ${l}`).join('\n')}`;

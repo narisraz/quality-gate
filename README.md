@@ -26,7 +26,7 @@ monorepo with everything from the first commit:
   duplication, mutation testing, the pre-commit hook, the GitHub Actions workflow, baselines at zero;
 - the harness: `.claude/settings.json` hooks, `CLAUDE.md` and `AGENTS.md` with the senior's routine;
 - the documentation: `docs/architecture.md`, `docs/journal/`, and the first decision record (the stack);
-- the live follow-up URL, when given (each session still needs its own `QUALITY_GATE_LIVE_TOKEN`, never committed).
+- the live follow-up URL, when given (the same `QUALITY_GATE_LIVE_TOKEN` serves every project, never committed).
 
 It installs, records the empty baselines, writes the map and makes the first commit; `pnpm verify` passes at once.
 `--yes` skips the questions (`--name`, `--web`/`--no-web`, `--api`, `--lang fr|en`, `--repo`, `--live`, `--no-install`).
@@ -143,6 +143,8 @@ set, each step of the task and each file written (with its new lines) is sent to
 watches the work as it happens (equipe-agents serves the page on `/suivi`). A `task ask` question shows up there;
 the client answers on their screen and `quality-gate task wait` brings the answer back. With live on, the agent
 cannot answer its own questions. Sending uses a short timeout and never blocks the work.
+
+One token serves all your repositories: each event names its repository (`"repo"` in `quality.config.json`, else the `origin` remote), and the page groups the tasks by project. A new project needs no new token.
 
 ## A harness for coding agents
 

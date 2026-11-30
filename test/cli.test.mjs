@@ -343,6 +343,7 @@ test('live: steps and written lines reach the client, and only the client answer
     const root = tddProject();
     spawnSync('git', ['add', 'src/core/index.ts'], { cwd: root });
     spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'index'], { cwd: root });
+    spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/shop.git'], { cwd: root });
     await run(root, ['task', 'start', 'add']);
     await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows']);
     await run(root, ['task', 'ask', 'round the sum?']);
@@ -361,6 +362,7 @@ test('live: steps and written lines reach the client, and only the client answer
     assert.ok(events.every((e) => e.task === task && e.request === 'add'));
     assert.deepEqual(events[3].diff, [{ t: '+', n: 1, text: "import { add } from './add';" }]);
     assert.ok(events[3].agent.where, 'says where the agent runs');
+    assert.ok(events.every((e) => e.repo === 'acme/shop'), 'one token serves every repository: each event names its own');
     writeFileSync(join(root, 'src/core/index.ts'), 'export const version = 2;\n');
     await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/index.ts') } }));
     assert.deepEqual(events[4].diff, [{ t: '-', n: 1, text: 'export const version = 1;' }, { t: '+', n: 1, text: 'export const version = 2;' }]);
