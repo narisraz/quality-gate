@@ -295,6 +295,15 @@ test('agile: a question to the client holds core code until it is answered', () 
   assert.equal(hookWrite(root, 'src/core/add.ts').status, 0);
 });
 
+test('a flag is not a question: task ask --help sends nothing to the client', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  const r = gate(root, 'task', 'ask', '--help');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Usage: quality-gate task ask/);
+  assert.equal(JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).questions ?? undefined, undefined);
+});
+
 test('done writes the journal, the map and the catalog, and asks for a decision when the structure changes', () => {
   const root = tddProject();
   const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));

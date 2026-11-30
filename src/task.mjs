@@ -242,7 +242,7 @@ export default async function task(cfg, [sub, ...rest]) {
   }
   if (sub === 'ask') {
     const question = rest.join(' ').trim();
-    if (!question) throw new Error('Usage: quality-gate task ask "<question for the client>"');
+    if (!question || question.startsWith('-')) throw new Error('Usage: quality-gate task ask "<question for the client>"');
     const n = (current.questions?.length ?? 0) + 1;
     current.questions = [...(current.questions ?? []), { n, question, askedAt: new Date().toISOString(), answer: null }];
     saveTask(cfg, current);
