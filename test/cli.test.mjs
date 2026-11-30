@@ -266,6 +266,23 @@ test('TDD: core code written outside the editor (a shell command) before the red
   assert.match(r.stderr, /src\/core\/add\.ts changed outside the editor[\s\S]*step "red"/);
 });
 
+test('TDD: tests refactored after a green go back to green without a red, a new failing test does not', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  gate(root, 'task', 'red');
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  assert.equal(gate(root, 'task', 'green').status, 0);
+  hookWrite(root, 'src/core/add.test.ts');
+  assert.match(gate(root, 'task', 'status').stdout, /only refactored the tests/);
+  assert.equal(gate(root, 'task', 'green').status, 0, 'a refactor of the tests');
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const sub = 1;\n');
+  assert.match(gate(root, 'task', 'green').stderr, /changed outside the editor|a new test asks for code/);
+});
+
 test('agile: a question to the client holds core code until it is answered', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');

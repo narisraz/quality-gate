@@ -121,7 +121,7 @@ export function step(cfg, task = readTask(cfg)) {
     if (waiting.length) return { name: 'validation', next: `Waiting for the human to validate: ${waiting.join(', ')}. Show them the rule; do not validate it yourself.` };
   }
   if (!task.testsWritten?.length) return { name: 'test', next: 'TDD: write the test first (a *.test.ts file or a rule), then run quality-gate task red.' };
-  if (task.phase === 'test') return { name: 'red', next: 'Prove the test fails: quality-gate task red. Core code stays locked until the test is red.' };
+  if (task.phase === 'test') return { name: 'red', next: `Prove the test fails: quality-gate task red. Core code stays locked until the test is red.${task.wasGreen || task.coreWritten?.length ? ' If you only refactored the tests (no new behaviour), check they still pass: quality-gate task green.' : ''}` };
   if (task.phase === 'red') return { name: 'code', next: 'Write the MINIMUM production code that makes the failing test pass, nothing more, then: quality-gate task green.' };
   return { name: 'refactor', next: `Green. Refactor now, the tests staying green: ${REFACTOR}. For more behaviour, write a new failing test first. Close with: quality-gate task done --refactored "<what you changed, or why nothing needed it>"` };
 }
@@ -311,10 +311,13 @@ export default async function task(cfg, [sub, ...rest]) {
     return true;
   }
   if (sub === 'green') {
-    if (!['red', 'green'].includes(current.phase)) throw new Error(`The task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
+    // After a green, tests changed and still passing are a refactor of the tests: no new code is asked for.
+    const testRefactor = current.phase === 'test' && (current.wasGreen || current.coreWritten?.length > 0);
+    if (!['red', 'green'].includes(current.phase) && !testRefactor) throw new Error(`The task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
     stopOn(await catchUp(cfg, current));
     const r = runTests(cfg);
-    if (!r.ok) throw new Error(`Still red:\n${r.tail}`);
+    if (!r.ok) throw new Error(testRefactor ? `The tests changed and fail: a new test asks for code, prove it with quality-gate task red first.\n${r.tail}` : `Still red:\n${r.tail}`);
+    current.wasGreen = true;
     current.phase = 'green';
     saveTask(cfg, current);
     log(cfg, 'green');
