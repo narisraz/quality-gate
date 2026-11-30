@@ -1,0 +1,44 @@
+/**
+ * Project configuration: `quality.config.json` in the project root (the nearest one from the current directory).
+ * Everything a project owns stays in the project: its rules, its knowledge entries, its baselines and lock.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+export const DEFAULTS = {
+  /** Shown in the rules export. */
+  repo: null,
+  /** Top-level source folders, scanned for code and for `<folder>/<package>/rules/*.rule.test.ts`. */
+  sources: ['src'],
+  /** Where the project keeps the gate's state: rules.lock.json, baselines, known-*.json, catalog.md. */
+  state: 'quality',
+  /** Knowledge registry folder (`*.knowledge.mjs`). */
+  knowledge: 'knowledge',
+  /** Packages whose rule tests run with vitest for the export (`quality-gate export`). */
+  rulePackages: [],
+  /** Branch a validation commit is compared with. */
+  mainBranch: 'origin/main',
+  reuse: { minShapeSize: 25, sameNameAllowed: [] },
+  catalog: { home: 'a shared package' },
+  /** dependency-cruiser: config file and the paths it cruises (check skipped when the file is missing). */
+  deps: { config: '.dependency-cruiser.cjs', paths: null },
+  /** Checks run by `quality-gate check`, in this order. */
+  checks: ['rules', 'lint', 'deps', 'dup', 'reuse', 'knowledge', 'catalog'],
+  /** Checks run by `quality-gate check --fast` (pre-commit). */
+  fast: ['rules', 'lint', 'reuse', 'knowledge', 'catalog'],
+};
+
+function findRoot(from) {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'quality.config.json'))) return dir;
+    if (dirname(dir) === dir) return resolve(from);
+  }
+}
+
+export function loadConfig(cwd = process.cwd()) {
+  const root = findRoot(cwd);
+  const file = join(root, 'quality.config.json');
+  const own = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps } };
+  return { ...cfg, root, statePath: (name) => join(root, cfg.state, name), stateRel: (name) => join(cfg.state, name) };
+}

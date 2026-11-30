@@ -1,0 +1,67 @@
+{
+  "name": "@narisraz/quality-gate",
+  "version": "0.1.0",
+  "description": "Quality gates for AI-written code: human-validated business rules, a knowledge registry, reuse and duplication checks, code-health ratchets. One command blocks the deploy.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/narisraz/quality-gate.git"
+  },
+  "keywords": [
+    "quality",
+    "ai",
+    "code-review",
+    "duplication",
+    "ratchet",
+    "business-rules",
+    "property-based-testing"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "quality-gate": "src/cli.mjs"
+  },
+  "exports": {
+    "./rule": {
+      "types": "./dist/rule.d.ts",
+      "default": "./dist/rule.js"
+    },
+    "./knowledge": "./src/knowledge.mjs"
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "dependencies": {
+    "dependency-cruiser": "17.4.3",
+    "fast-check": "4.11.0",
+    "jscpd": "4.3.0",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "eslint": ">=9",
+    "vitest": ">=3"
+  },
+  "peerDependenciesMeta": {
+    "eslint": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "vitest": "4.1.10"
+  },
+  "packageManager": "pnpm@10.28.0"
+}
