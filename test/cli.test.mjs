@@ -341,13 +341,16 @@ test('live: steps and written lines reach the client, and only the client answer
   });
   try {
     const root = tddProject();
+    spawnSync('git', ['add', 'src/core/index.ts'], { cwd: root });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'index'], { cwd: root });
     await run(root, ['task', 'start', 'add']);
     await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows']);
     await run(root, ['task', 'ask', 'round the sum?']);
     const self = await run(root, ['task', 'answer', '1', 'yes']);
     assert.equal(self.status, 2);
     assert.match(self.stderr, /only the client answers/);
-    const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).startedAt;
+    const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).id;
+    assert.match(task, /^\d{4}-.+-[0-9a-f]{6}$/, 'a task id parallel sessions cannot share');
     answers.push({ task, n: 1, answer: 'no, exact', by: 'Naris', at: new Date().toISOString() });
     const waited = await run(root, ['task', 'wait', '1']);
     assert.equal(waited.status, 0, waited.stderr);
@@ -356,7 +359,14 @@ test('live: steps and written lines reach the client, and only the client answer
     await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/add.test.ts') } }));
     assert.deepEqual(events.map((e) => e.type), ['start', 'classify', 'ask', 'write']);
     assert.ok(events.every((e) => e.task === task && e.request === 'add'));
-    assert.deepEqual(events[3].lines, [{ n: 1, text: "import { add } from './add';" }]);
+    assert.deepEqual(events[3].diff, [{ t: '+', n: 1, text: "import { add } from './add';" }]);
+    assert.ok(events[3].agent.where, 'says where the agent runs');
+    writeFileSync(join(root, 'src/core/index.ts'), 'export const version = 2;\n');
+    await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/index.ts') } }));
+    assert.deepEqual(events[4].diff, [{ t: '-', n: 1, text: 'export const version = 1;' }, { t: '+', n: 1, text: 'export const version = 2;' }]);
+    const files = Object.fromEntries(events[4].files.map((f) => [f.file, f]));
+    assert.deepEqual(files['src/core/index.ts'], { file: 'src/core/index.ts', status: 'M', add: 1, del: 1 });
+    assert.deepEqual(files['src/core/add.test.ts'], { file: 'src/core/add.test.ts', status: 'A', add: 1, del: 0 });
     assert.equal(events[3].data.test, true);
     assert.equal(events[1].data.accept, 'the sum shows');
   } finally {

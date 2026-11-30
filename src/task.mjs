@@ -22,12 +22,13 @@
  * `quality-gate hook before-edit` (Claude Code PreToolUse) enforces it: writing source code needs a started
  * task; writing core code (tests.core) also needs the classification, validated rules and a red test.
  */
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph } from './map.mjs';
-import { emit, fetchAnswers, liveOf } from './live.mjs';
+import { changedFiles, emit, fetchAnswers, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -137,10 +138,11 @@ export default async function task(cfg, [sub, ...rest]) {
   if (sub === 'start') {
     const request = rest.join(' ').trim();
     if (!request) throw new Error('Usage: quality-gate task start "<the request in a few words>"');
-    if (current) throw new Error(`A task is already open: "${current.request}". Close it first: quality-gate task done`);
+    if (current) throw new Error(`A task is already open in this folder: "${current.request}". Close it first (quality-gate task done), or, for a session working in parallel, use its own git worktree: git worktree add ../<name> -b <branch>`);
     await context(cfg, request);
     const head = git(cfg, 'rev-parse', 'HEAD');
-    saveTask(cfg, { request, startedAt: new Date().toISOString(), base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
+    const startedAt = new Date().toISOString();
+    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
     log(cfg, `start ${JSON.stringify(request)}`);
     await emit(cfg, readTask(cfg), { type: 'start', step: 'classify' });
     console.log(`\nTask started. Next: ${step(cfg).next}`);
@@ -248,7 +250,7 @@ export default async function task(cfg, [sub, ...rest]) {
     await refreshGenerated(cfg);
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
-    await emit(cfg, current, { type: 'done', text: refactored, data: { journal, decisions: newDecisions } });
+    await emit(cfg, current, { type: 'done', text: refactored, files: changedFiles(cfg, current.base), data: { journal, decisions: newDecisions } });
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
       `Task closed: ${current.request}`,

@@ -1,5 +1,5 @@
 /**
- * Live follow-up, pair-programming style: the task steps and each file written are sent to a server the client
+ * Live follow-up, pair-programming style: the task steps and each file written (its diff, and every file the task changed) are sent to a server the client
  * watches (equipe-agents /suivi), and the client's answers to `task ask` come back from it. With live on, the agent
  * cannot answer its own questions.
  *
@@ -9,11 +9,13 @@
  * Sending never blocks the work: a short timeout, and a failure is ignored.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { hostname, platform } from 'node:os';
 import { join } from 'node:path';
-import { addedLines } from './tdd.mjs';
+import { git } from './tdd.mjs';
 
 const TIMEOUT_MS = 1500;
 const MAX_LINES = 400;
+const MAX_FILES = 200;
 
 export function liveOf(cfg) {
   const url = process.env.QUALITY_GATE_LIVE_URL ?? cfg.live?.url;
@@ -23,6 +25,16 @@ export function liveOf(cfg) {
 
 const headers = (live) => ({ authorization: `Bearer ${live.token}`, 'content-type': 'application/json' });
 
+/** A task's id on the live view: its start time and a random suffix, so parallel sessions never mix. */
+export const taskId = (task) => task.id ?? task.startedAt;
+
+/** Where the agent runs (a cloud session, a Mac, or the machine's name) and on which branch: told apart on the live view. */
+export function agentOf(cfg) {
+  const where = process.env.CLAUDE_CODE_REMOTE ? 'cloud' : platform() === 'darwin' ? 'Mac' : hostname();
+  const b = git(cfg, 'rev-parse', '--abbrev-ref', 'HEAD');
+  return { where, ...(b.status === 0 ? { branch: b.stdout.trim() } : {}) };
+}
+
 /** Sends one event of the task; never throws. */
 export async function emit(cfg, task, event) {
   const live = liveOf(cfg);
@@ -31,7 +43,7 @@ export async function emit(cfg, task, event) {
     await fetch(`${live.url}/live/events`, {
       method: 'POST',
       headers: headers(live),
-      body: JSON.stringify({ task: task.startedAt, request: task.request, ...event }),
+      body: JSON.stringify({ task: taskId(task), request: task.request, agent: agentOf(cfg), ...(cfg.repo ? { repo: cfg.repo } : {}), ...event }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch { /* the live view is a convenience: the work goes on */ }
@@ -42,16 +54,46 @@ export async function fetchAnswers(cfg, task) {
   const live = liveOf(cfg);
   if (!live || !task) return null;
   try {
-    const r = await fetch(`${live.url}/live/answers?task=${encodeURIComponent(task.startedAt)}`, { headers: headers(live), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const r = await fetch(`${live.url}/live/answers?task=${encodeURIComponent(taskId(task))}`, { headers: headers(live), signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!r.ok) return null;
     return (await r.json()).answers ?? [];
   } catch { return null; }
 }
 
-/** The lines of a file added since the task started, with their text (capped: a live view, not a diff tool). */
-export function addedLinesWithText(cfg, base, file) {
+/** Every file the task changed since it started: added, modified or deleted, with lines added and removed. */
+export function changedFiles(cfg, base) {
+  if (!base) return [];
+  const status = new Map(git(cfg, 'diff', '--name-status', '--no-renames', base).stdout.split('\n').filter(Boolean).map((l) => { const [s, f] = l.split('\t'); return [f, s[0]]; }));
+  const out = git(cfg, 'diff', '--numstat', '--no-renames', base).stdout.split('\n').filter(Boolean).map((l) => {
+    const [add, del, file] = l.split('\t');
+    return { file, status: status.get(file) ?? 'M', add: Number(add) || 0, del: Number(del) || 0 };
+  });
+  for (const file of git(cfg, 'ls-files', '--others', '--exclude-standard').stdout.split('\n').filter(Boolean)) {
+    const text = readFileSync(join(cfg.root, file), 'utf8');
+    out.push({ file, status: 'A', add: text ? text.replace(/\n$/, '').split('\n').length : 0, del: 0 });
+  }
+  return out.filter((f) => !f.file.startsWith('.quality/')).sort((a, b) => a.file.localeCompare(b.file)).slice(0, MAX_FILES);
+}
+
+/** The diff of one file since the task started: added, removed and context lines (capped: a live view, not a diff tool). */
+export function fileDiff(cfg, base, file) {
   const path = join(cfg.root, file);
-  if (!existsSync(path)) return [];
-  const text = readFileSync(path, 'utf8').split('\n');
-  return addedLines(cfg, base, file).filter((n) => n <= text.length).slice(0, MAX_LINES).map((n) => ({ n, text: text[n - 1] }));
+  const tracked = base && git(cfg, 'cat-file', '-e', `${base}:${file}`).status === 0;
+  if (!tracked) {
+    if (!existsSync(path)) return [];
+    return readFileSync(path, 'utf8').replace(/\n$/, '').split('\n').slice(0, MAX_LINES).map((text, i) => ({ t: '+', n: i + 1, text }));
+  }
+  const lines = [];
+  let oldN = 0;
+  let newN = 0;
+  for (const l of git(cfg, 'diff', '-U3', '--no-color', base, '--', file).stdout.split('\n')) {
+    const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+    if (h) { if (lines.length) lines.push({ t: '…' }); oldN = Number(h[1]); newN = Number(h[2]); continue; }
+    if (!oldN && !newN) continue;
+    if (l.startsWith('+')) lines.push({ t: '+', n: newN++, text: l.slice(1) });
+    else if (l.startsWith('-')) lines.push({ t: '-', n: oldN++, text: l.slice(1) });
+    else if (l.startsWith(' ')) { lines.push({ t: ' ', n: newN++, text: l.slice(1) }); oldN++; }
+    if (lines.length >= MAX_LINES) break;
+  }
+  return lines;
 }

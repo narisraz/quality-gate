@@ -136,6 +136,8 @@ folder counts as a module.
 
 ## Live follow-up, pair-programming style
 
+Each event says where the agent runs (`cloud`, `Mac` or the machine's name) and on which branch, and each task has its own id, so parallel sessions stay apart. A file written comes with its diff since the task started, and with the list of every file the task changed (added, modified, deleted, lines added and removed).
+
 With `QUALITY_GATE_LIVE_URL` (or `"live": { "url" }`) and `QUALITY_GATE_LIVE_TOKEN` (an agent token, never committed)
 set, each step of the task and each file written (with its new lines) is sent to that server, where the client
 watches the work as it happens (equipe-agents serves the page on `/suivi`). A `task ask` question shows up there;
