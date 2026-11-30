@@ -17,6 +17,9 @@
  *                                           close: refused while tests fail, while an added core line is run by
  *                                           no test (tests.coverage), or while the refactor checks fail
  *
+ *   quality-gate task guard --file <core file> --find "<text>" --plant "<bug>"
+ *                                           instead of red, for a test that guards code which already works: the bug is
+ *                                           planted, the tests must fail, the file is put back (repeat for each guard)
  *   quality-gate task cancel "<why>"        the client dropped the request: closes it with no code (its questions and the
  *                                           reason go in the journal)
  *   quality-gate task reply <n> "<answer>"  answers the client's remark #n on lines of the code (live view); the hooks
@@ -197,6 +200,7 @@ export async function syncRemarks(cfg, task = readTask(cfg)) {
   if (fresh.length) { task.remarks = [...known.values()].sort((a, b) => a.n - b.n); saveTask(cfg, task); }
   return fresh;
 }
+export const guardLine = (g) => `${g.file}: "${g.find}" → "${g.plant}"`;
 export const openRemarks = (task) => (task?.remarks ?? []).filter((r) => r.reply == null);
 export const remarkLine = (r) => `#${r.n} ${r.file}:${r.from === r.to ? r.from : `${r.from}-${r.to}`}: ${r.text}`;
 
@@ -206,6 +210,39 @@ const WAIT_STEP_MS = 5000;
 async function refreshGenerated(cfg) {
   if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
   if (cfg.checks.includes('catalog')) (await import('./checks/catalog.mjs')).default(cfg, { write: true, quiet: true });
+}
+
+/**
+ * A test of code that already works cannot be red. It is proven instead by a planted bug: `find` (exactly once in a
+ * core file) is replaced by `plant`, the tests must fail, and the file is put back byte for byte whatever happens.
+ * A planted bug the tests do not see means the test guards nothing: refused.
+ */
+async function guard(cfg, current, { file = '', find = '', plant = '' }) {
+  const s = step(cfg, current);
+  if (s.name !== 'red' && s.name !== 'refactor') throw new Error(`The task is at step "${s.name}". ${s.next}`);
+  if (!file || !find || !plant) throw new Error('Usage: quality-gate task guard --file <core file> --find "<exact text>" --plant "<the bug>"');
+  if (!isCore(cfg, file)) throw new Error(`${file} is not core code (tests.core): plant the bug in the code the test guards.`);
+  const path = join(cfg.root, file);
+  const original = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const found = original.split(find).length - 1;
+  if (found !== 1) throw new Error(`"${find}" found ${found} times in ${file}: give a text found exactly once.`);
+  stopOn(await catchUp(cfg, current));
+  if (!runTests(cfg).ok) throw new Error('The tests fail already, before any planted bug: make them pass first (or, for new behaviour, this is a red: quality-gate task red).');
+  let r;
+  try {
+    writeFileSync(path, original.replace(find, () => plant));
+    r = runTests(cfg);
+  } finally {
+    writeFileSync(path, original);
+  }
+  if (r.ok) throw new Error(`With "${find}" → "${plant}" in ${file}, the tests still pass: they do not guard this code. Strengthen them, then plant the bug again.`);
+  current.guards = [...(current.guards ?? []), { file, find, plant }];
+  Object.assign(current, { phase: 'green', wasGreen: true });
+  saveTask(cfg, current);
+  log(cfg, `guard ${file} ${JSON.stringify(find)} -> ${JSON.stringify(plant)}`);
+  await emit(cfg, current, { type: 'guard', step: 'refactor', file, text: `${find} → ${plant}`, data: { find, plant } });
+  console.log(`${r.tail.split('\n').slice(-6).join('\n')}\n\nThe tests caught the planted bug; ${file} is back as it was. Plant another bug, or close: quality-gate task done`);
+  return true;
 }
 
 export default async function task(cfg, [sub, ...rest]) {
@@ -307,7 +344,7 @@ export default async function task(cfg, [sub, ...rest]) {
     if (s.name !== 'red') throw new Error(`The task is at step "${s.name}". ${s.next}`);
     stopOn(await catchUp(cfg, current));
     const r = runTests(cfg);
-    if (r.ok) throw new Error('The tests pass already: the new test asks for nothing new. Either the behaviour exists (reuse it, see task start) or the test does not test the request. Make it fail first.');
+    if (r.ok) throw new Error('The tests pass already: the new test asks for nothing new. Either the behaviour exists (reuse it, see task start) or the test does not test the request. Make it fail first. A test that guards code which already works is proven by planting a bug instead: quality-gate task guard --file <core file> --find "<exact text>" --plant "<the bug>"');
     current.phase = 'red';
     saveTask(cfg, current);
     log(cfg, 'red');
@@ -315,6 +352,7 @@ export default async function task(cfg, [sub, ...rest]) {
     console.log(`${r.tail}\n\nRed, as expected. Next: ${step(cfg, current).next}`);
     return true;
   }
+  if (sub === 'guard') return guard(cfg, current, flags(rest));
   if (sub === 'green') {
     // After a green, tests changed and still passing are a refactor of the tests: no new code is asked for.
     const testRefactor = current.phase === 'test' && (current.wasGreen || current.coreWritten?.length > 0);
@@ -373,6 +411,7 @@ export default async function task(cfg, [sub, ...rest]) {
       `  Tests:      ${(current.testsWritten ?? []).join(', ') || 'none'}`,
       `  Code:       ${(current.coreWritten ?? []).join(', ') || 'none'}`,
       `  Refactor:   ${refactored || '—'}`,
+      ...(current.guards ?? []).map((g) => `  Guards:     ${guardLine(g)}`),
       ...(current.questions ?? []).map((q) => `  Asked:      ${q.question} → ${q.answer}`),
       ...(current.remarks ?? []).map((r) => `  Remark:     ${remarkLine(r)} → ${r.reply}`),
       ...(journal ? [`  Journal:    ${journal}`] : []),
@@ -380,5 +419,5 @@ export default async function task(cfg, [sub, ...rest]) {
     ].join('\n'));
     return true;
   }
-  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | cancel "<why>" | red | green | status | done');
+  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | guard --file <f> --find "<…>" --plant "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | cancel "<why>" | red | green | status | done');
 }

@@ -220,6 +220,39 @@ test('TDD: core code stays locked until a task is classified and its test is red
   assert.match(done.stdout, /Show this to the client[\s\S]*Acceptance: the sum shows[\s\S]*Refactor:   nothing to split/);
 });
 
+function guardProject() {
+  const root = tddProject();
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'add exists'], { cwd: root });
+  gate(root, 'task', 'start', 'guard the sum');
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'add', '--accept', 'a broken add is caught');
+  hookWrite(root, 'src/core/add.guard.test.ts');
+  return root;
+}
+
+test('guard: a test of code that already works is proven by a planted bug, then the code is put back', () => {
+  const root = guardProject();
+  assert.match(gate(root, 'task', 'red').stderr, /task guard/, 'red points to guard when the behaviour exists');
+  const r = gate(root, 'task', 'guard', '--file', 'src/core/add.ts', '--find', 'add', '--plant', 'sum');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /caught the planted bug/);
+  assert.equal(readFileSync(join(root, 'src/core/add.ts'), 'utf8'), 'export const add = (a: number, b: number) => a + b;\n', 'the code is put back');
+  const done = gate(root, 'task', 'done');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /Guards:     src\/core\/add\.ts: "add" → "sum"/);
+});
+
+test('guard: a planted bug the tests miss is refused, and so is a guard on failing tests', () => {
+  const root = guardProject();
+  const missed = gate(root, 'task', 'guard', '--file', 'src/core/add.ts', '--find', 'a + b', '--plant', 'a - b');
+  assert.equal(missed.status, 2);
+  assert.match(missed.stderr, /still pass/);
+  assert.match(gate(root, 'task', 'guard', '--file', 'src/core/add.ts', '--find', 'nowhere', '--plant', 'x').stderr, /found 0 times/);
+  writeFileSync(join(root, 'run-tests.mjs'), 'process.exit(1);\n');
+  assert.match(gate(root, 'task', 'guard', '--file', 'src/core/add.ts', '--find', 'add', '--plant', 'sum').stderr, /fail already/);
+});
+
 test('TDD: a test that already passes is not red, and code no test runs blocks done', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add');

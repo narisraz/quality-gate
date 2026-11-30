@@ -114,11 +114,18 @@ quality-gate task ask "<question>" / task answer <n> "<answer>"
 quality-gate task wait [minutes]           live view on: waits for the client's answers given on their screen
 quality-gate task reply <n> "<answer>"     answers the client's remark #n on lines of the code (live view)
 quality-gate task status                   the current step and what to do next
+quality-gate task guard --file <core file> --find "<text>" --plant "<bug>"
+                                           instead of red, for a test that guards code which already works
+                                           (a race, a lock, a limit): plants the bug, the tests must fail,
+                                           puts the file back; refused when the tests still pass
 quality-gate task cancel "<why>"           the client dropped the request: closes it with no code, journal kept
 ```
 
 A new test written after green needs a new red before more production code: each piece of production code is
 asked for by a failing test. A test that passes at once is refused as red: the behaviour probably exists already.
+When the test is there to guard code that already works, `task guard` proves it instead: a bug planted in the
+code must turn it red (the "plant a bug" check of mutation testing, chosen by hand where it matters). Each guard
+goes in the journal.
 A refactor of the tests alone (after a green, or with no production code at all) goes back to green without a red.
 
 Readable tests are part of the refactor: one behaviour per test, named by a sentence that says it, short

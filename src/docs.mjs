@@ -19,7 +19,7 @@ const LABELS = {
     validatedBy: 'validated by', notValidated: 'not validated yet', knowledge: 'Knowledge', entry: 'Entry', home: 'Home',
     decisions: 'Decisions', none: 'None yet.', sep: ': ',
     request: 'Request', acceptance: 'Acceptance (client)', kind: 'Kind', reused: 'Reused', questions: 'Questions to the client',
-    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions', remarks: 'Remarks of the client on the code', cancelled: 'Cancelled by the client',
+    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions', guards: 'Guards (bugs planted, caught by the tests)', remarks: 'Remarks of the client on the code', cancelled: 'Cancelled by the client',
     context: 'Context', choice: 'Choice', alternatives: 'Alternatives set aside', consequences: 'Consequences',
   },
   fr: {
@@ -28,7 +28,7 @@ const LABELS = {
     validatedBy: 'validée par', notValidated: 'pas encore validée', knowledge: 'Savoirs', entry: 'Savoir', home: 'Maison',
     decisions: 'Décisions', none: 'Aucune pour l’instant.', sep: ' : ',
     request: 'Demande', acceptance: 'Critère d’acceptation (client)', kind: 'Type', reused: 'Réutilisé', questions: 'Questions au client',
-    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions', remarks: 'Remarques du client sur le code', cancelled: 'Abandonnée par le client',
+    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions', guards: 'Gardes (bugs plantés, attrapés par les tests)', remarks: 'Remarques du client sur le code', cancelled: 'Abandonnée par le client',
     context: 'Contexte', choice: 'Choix', alternatives: 'Alternatives écartées', consequences: 'Conséquences',
   },
 };
@@ -94,6 +94,7 @@ export function writeJournal(cfg, task, refactored, newDecisions, cancelled = nu
     ...(task.remarks?.length ? [`## ${t.remarks}`, '', ...list(task.remarks.map((r) => `${r.file}:${r.from === r.to ? r.from : `${r.from}-${r.to}`} ${r.text} → ${r.reply}`)), ''] : []),
     `## ${t.tests}`, '', ...list(task.testsWritten), '',
     `## ${t.code}`, '', ...list(task.coreWritten), '',
+    ...(task.guards?.length ? [`## ${t.guards}`, '', ...list(task.guards.map((g) => `${g.file} : \`${g.find}\` → \`${g.plant}\``)), ''] : []),
     `## ${t.refactor}`, '', refactored || '-', '',
     `## ${t.decisionsMade}`, '', ...list(newDecisions), '',
   ].join('\n'));
