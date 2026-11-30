@@ -22,7 +22,11 @@ export const DEFAULTS = {
   catalog: { home: 'a shared package' },
   /** dependency-cruiser: config file and the paths it cruises (check skipped when the file is missing). */
   deps: { config: '.dependency-cruiser.cjs', paths: null },
-  /** Checks run by `quality-gate check`, in this order. */
+  /** `tests` check: core paths whose changes need a test change; what counts as a test. */
+  tests: { core: [], pattern: '(\\.test\\.[cm]?[jt]sx?$)|(/rules/)|(/test/)' },
+  /** `constants` check: folders where product knowledge lives (default: every source folder). */
+  constants: { paths: null },
+  /** Checks run by `quality-gate check`, in this order (`tests` and `constants` are opt-in). */
   checks: ['rules', 'lint', 'deps', 'dup', 'reuse', 'knowledge', 'catalog'],
   /** Checks run by `quality-gate check --fast` (pre-commit). */
   fast: ['rules', 'lint', 'reuse', 'knowledge', 'catalog'],
@@ -39,6 +43,6 @@ export function loadConfig(cwd = process.cwd()) {
   const root = findRoot(cwd);
   const file = join(root, 'quality.config.json');
   const own = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps } };
+  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps }, tests: { ...DEFAULTS.tests, ...own.tests }, constants: { ...DEFAULTS.constants, ...own.constants } };
   return { ...cfg, root, statePath: (name) => join(root, cfg.state, name), stateRel: (name) => join(cfg.state, name) };
 }

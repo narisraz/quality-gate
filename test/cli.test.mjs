@@ -83,3 +83,55 @@ test('init records today\'s debt once, then new debt still fails', () => {
   writeFileSync(join(root, 'src/c.ts'), `export function third(list: number[]) {\n${copy}\n  return v2;\n}\n`);
   assert.equal(gate(root, 'dup').status, 1, 'a new copy fails');
 });
+
+const sh = (root, ...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+function repo(files) {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['tests'], fast: ['tests'], tests: { core: ['src/domain'] } }), ...files });
+  sh(root, 'init', '-q', '-b', 'main');
+  sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'start', '--allow-empty');
+  sh(root, 'add', '-A');
+  sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'start');
+  sh(root, 'branch', 'base');
+  return root;
+}
+const commit = (root, msg) => { sh(root, 'add', '-A'); return sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); };
+
+test('core code changed without a test fails, with a test or a declared refactor passes', () => {
+  const root = repo({ 'src/domain/price.ts': 'export const ttc = (ht: number) => ht;\n' });
+  const env = { ...process.env, QUALITY_GATE_SINCE: 'base' };
+  const run = () => spawnSync(process.execPath, [CLI, 'tests'], { cwd: root, encoding: 'utf8', env });
+  writeFileSync(join(root, 'src/domain/price.ts'), 'export const ttc = (ht: number) => ht * 2;\n');
+  sh(root, 'add', '-A');
+  assert.equal(spawnSync(process.execPath, [CLI, 'check', '--fast'], { cwd: root, encoding: 'utf8' }).status, 1, 'staged change without a test');
+  commit(root, 'change price');
+  const r = run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes src\/domain\/price\.ts without changing any test/);
+  sh(root, 'reset', '-q', '--soft', 'base');
+  writeFileSync(join(root, 'src/domain/price.test.ts'), "// ttc doubles\n");
+  commit(root, 'change price, with its test');
+  assert.equal(run().status, 0);
+  writeFileSync(join(root, 'src/domain/price.ts'), 'export const ttc = (ht: number): number => ht * 2;\n');
+  commit(root, 'Type the result\n\nNo-test-change: type annotation only');
+  const ok = run();
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /declared as refactors:\n  commit \w+: type annotation only/);
+});
+
+test('a new bare-value constant fails outside a knowledge home', () => {
+  const entry = `import { knowledge } from '${KNOWLEDGE}';\nexport default knowledge('VAT', { why: 'one rate', home: 'src/vat.ts', forbidden: [{ pattern: 'never', meaning: 'x' }] });\n`;
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['constants'] }),
+    'knowledge/vat.knowledge.mjs': entry,
+    'src/vat.ts': 'export const RATE = 20;\n',
+    'src/old.ts': 'const LIMIT = 50;\nconst ONE = 1;\nexport const x = LIMIT + ONE;\n',
+  });
+  assert.equal(gate(root, 'constants').status, 1, 'existing debt before init');
+  assert.equal(gate(root, 'constants', '--init').status, 0);
+  assert.equal(gate(root, 'constants').status, 0);
+  writeFileSync(join(root, 'src/new.ts'), 'export const DELAY_MS = 24 * 3600 * 1000;\nexport const EMAIL = /@/;\n');
+  const r = gate(root, 'constants');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/new\.ts:1 DELAY_MS = 24 \* 3600 \* 1000/);
+  assert.match(r.stderr, /src\/new\.ts:2 EMAIL = \/@\//);
+});

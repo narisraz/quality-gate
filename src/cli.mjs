@@ -3,7 +3,7 @@
  * quality-gate: one command a project runs before every commit and before every deploy.
  *
  *   quality-gate check [--fast]          run the configured checks (all of them, or the fast set); exit 1 on failure
- *   quality-gate <check> [--shrink|--init]   one check: rules, lint, deps, dup, reuse, knowledge, catalog
+ *   quality-gate <check> [--shrink|--init]   one check: rules, lint, deps, dup, reuse, knowledge, catalog, tests, constants
  *   quality-gate init                    adopt on an existing project: record today's debt once (lint, dup, reuse,
  *                                        knowledge) and write the catalog; refused where a baseline exists
  *   quality-gate catalog --write         regenerate catalog.md
@@ -23,6 +23,8 @@ const CHECKS = {
   reuse: () => import('./checks/reuse.mjs'),
   knowledge: () => import('./checks/knowledge.mjs'),
   catalog: () => import('./checks/catalog.mjs'),
+  tests: () => import('./checks/tests.mjs'),
+  constants: () => import('./checks/constants.mjs'),
 };
 
 const [command = 'help', ...rest] = process.argv.slice(2);
@@ -42,10 +44,10 @@ async function main() {
   const cfg = loadConfig();
   if (command === 'check') {
     const fast = rest.includes('--fast');
-    return runChecks(cfg, fast ? cfg.fast : cfg.checks, { ...flags, quiet: true });
+    return runChecks(cfg, fast ? cfg.fast : cfg.checks, { ...flags, quiet: true, fast });
   }
   if (command === 'init') {
-    const steps = ['lint', 'dup', 'reuse', 'knowledge'].filter((c) => cfg.checks.includes(c));
+    const steps = ['lint', 'dup', 'reuse', 'knowledge', 'constants'].filter((c) => cfg.checks.includes(c));
     const ok = await runChecks(cfg, steps, { ...flags, args: [...rest, '--init'] });
     if (cfg.checks.includes('catalog')) await runChecks(cfg, ['catalog'], { ...flags, write: true });
     return ok;

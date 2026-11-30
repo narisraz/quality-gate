@@ -21,6 +21,8 @@ pnpm exec quality-gate check --fast   # the pre-commit subset, a few seconds
 | `reuse` | a function name is defined in a second file, or a function has the same shape as another one (names, literals and types blanked out) |
 | `knowledge` | a tell-tale sign of a registered piece of knowledge (a tax rate, a date format…) appears outside its home file |
 | `catalog` | `catalog.md`, the list of existing helpers an AI reads before writing one, is stale |
+| `tests` (opt-in) | a commit changes core code (`tests.core`) without changing a test or a rule; a pure refactor says `No-test-change: <why>` in its message and is listed |
+| `constants` (opt-in) | a new top-level constant with a bare value (a rate, a limit, a regex) appears outside the home of a declared knowledge entry |
 
 On an existing project, `quality-gate init` records today's debt once (lint, duplication, reuse, knowledge) and
 writes the catalog. Every check is then a **ratchet**: that debt sits in the project's state folder and may only
@@ -65,6 +67,16 @@ export default knowledge('VAT is computed in one place', {
 
 Knowledge entries are validated like rules (same lock). Comments are ignored when matching.
 
+## The senior's routine, before the checks
+
+The checks judge code after it is written. The habit they back is the one a senior developer has before writing:
+
+1. **Look for what exists**: the catalog, the knowledge registry, the rules of the domain touched.
+2. **Classify the request**: a change to an existing rule, a new rule, or no rule at all (a screen, a wording).
+   A rule that changes or appears is validated by a human **before** the code.
+3. **Write the test first**, then the code (`tests`).
+4. **Refactor**: bring duplicated knowledge home; the ratchets show the debt went down, never up.
+
 ## Configuration
 
 `quality.config.json` at the project root (all keys optional):
@@ -80,8 +92,10 @@ Knowledge entries are validated like rules (same lock). Comments are ignored whe
   "reuse": { "minShapeSize": 25, "sameNameAllowed": [] },
   "catalog": { "home": "packages/shared" },
   "deps": { "config": ".dependency-cruiser.cjs", "paths": ["packages/domain/src", "apps/web/src"] },
-  "checks": ["rules", "lint", "deps", "dup", "reuse", "knowledge", "catalog"],
-  "fast": ["rules", "lint", "reuse", "knowledge", "catalog"]
+  "tests": { "core": ["packages/domain/src"] },
+  "constants": { "paths": ["packages/domain/src", "apps/api/src"] },
+  "checks": ["rules", "lint", "deps", "dup", "reuse", "knowledge", "constants", "catalog", "tests"],
+  "fast": ["rules", "lint", "reuse", "knowledge", "constants", "catalog", "tests"]
 }
 ```
 
@@ -93,7 +107,8 @@ Commit it.
 - **Before every commit**: a git hook running `quality-gate check --fast`.
 - **Before every deploy**: first step of the host's build command, e.g. `quality-gate check && pnpm build`.
   It works on any host (Vercel, Fly, Render, Cloudflare Pages…): it needs no git checkout and no network.
-- **On every push**: your CI, with your tests.
+- **On every push**: your CI, with your tests. Set `QUALITY_GATE_SINCE` to the commit before the push so `tests`
+  checks the pushed commits.
 
 ## License
 
