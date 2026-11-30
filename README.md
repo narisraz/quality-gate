@@ -22,7 +22,7 @@ monorepo with everything from the first commit:
 - `packages/domain`, the only home of the business rules (pure: dependency-cruiser refuses a framework, database
   or network there), `rules/` for the rules a human validates, `knowledge/` for the registry; `apps/web`
   (Vite + React) and `apps/api` (NestJS) when asked for, importing the domain's public entry only;
-- the gate: `quality.config.json` with every check on (tests, constants and map included), ESLint limits,
+- the gate: `quality.config.json` with every check on (tests, constants, readable and map included), ESLint limits,
   duplication, mutation testing, the pre-commit hook, the GitHub Actions workflow, baselines at zero;
 - the harness: `.claude/settings.json` hooks, `CLAUDE.md` and `AGENTS.md` with the senior's routine;
 - the documentation: `docs/architecture.md`, `docs/journal/`, and the first decision record (the stack);
@@ -103,17 +103,28 @@ quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you 
 quality-gate task red                      4. …that must fail (tests.command); only then core code unlocks
 (write the minimum code)                   5. just enough production code to pass
 quality-gate task green                    6. the tests pass
-(refactor)                                 7. SOLID, reuse, knowledge in its home, the tests staying green
+(refactor)                                 7. SOLID, reuse, knowledge in its home, readable tests, the tests staying green
 quality-gate task done --refactored "<what you changed>"
                                            8. refused while tests fail, while an added core line is run by no
                                               test (code nobody asked for), or while lint/dup/reuse/knowledge/
-                                              constants still fail; prints a summary to show the client
+                                              constants/readable still fail; prints a summary to show the client
 quality-gate task ask "<question>" / task answer <n> "<answer>"
                                            a question for the client; core code waits for the answer
+                                           (an option such as --help is refused, never sent as a question)
+quality-gate task wait [minutes]           live view on: waits for the client's answers given on their screen
+quality-gate task reply <n> "<answer>"     answers the client's remark #n on lines of the code (live view)
+quality-gate task status                   the current step and what to do next
+quality-gate task cancel "<why>"           the client dropped the request: closes it with no code, journal kept
 ```
 
 A new test written after green needs a new red before more production code: each piece of production code is
 asked for by a failing test. A test that passes at once is refused as red: the behaviour probably exists already.
+A refactor of the tests alone (after a green, or with no production code at all) goes back to green without a red.
+
+Readable tests are part of the refactor: one behaviour per test, named by a sentence that says it, short
+(15 lines at most), setup and long inputs in helpers named with the words of the business, each expected value
+explained by its calculation. The `readable` check holds the length and the name; whether a test is truly clear
+is the refactor's job and the client's remarks.
 
 To catch added code that no test runs, give a coverage command that writes an lcov report:
 `"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
@@ -137,7 +148,7 @@ folder counts as a module.
 
 ## Live follow-up, pair-programming style
 
-Each event says where the agent runs (`cloud`, `Mac` or the machine's name) and on which branch, and each task has its own id, so parallel sessions stay apart. A file written comes with its diff since the task started, and with the list of every file the task changed (added, modified, deleted, lines added and removed).
+Each event says where the agent runs (`cloud`, `Mac` or the machine's name) and on which branch, and each task has its own id, so parallel sessions stay apart. A file written comes with its diff since the task started, the whole file (up to 4,000 lines, for the side-by-side old/new view of the page), and the list of every file the task changed (added, modified, deleted, lines added and removed).
 
 With `QUALITY_GATE_LIVE_URL` (or `"live": { "url" }`) and `QUALITY_GATE_LIVE_TOKEN` (an agent token, never committed)
 set, each step of the task and each file written (with its new lines) is sent to that server, where the client
@@ -202,8 +213,12 @@ The routine is not left to memory. Four Claude Code hooks, committed in the proj
   "deps": { "config": ".dependency-cruiser.cjs", "paths": ["packages/domain/src", "apps/web/src"] },
   "tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } },
   "constants": { "paths": ["packages/domain/src", "apps/api/src"] },
-  "checks": ["rules", "lint", "deps", "dup", "reuse", "knowledge", "constants", "catalog", "tests"],
-  "fast": ["rules", "lint", "reuse", "knowledge", "constants", "catalog", "tests"]
+  "readable": { "maxLines": 15, "minWords": 3 },
+  "live": { "url": "https://equipe-agents.fly.dev" },
+  "docs": { "dir": "docs", "lang": "fr" },
+  "map": { "depth": 4 },
+  "checks": ["rules", "lint", "deps", "dup", "reuse", "knowledge", "constants", "readable", "catalog", "tests", "map"],
+  "fast": ["rules", "lint", "reuse", "knowledge", "constants", "readable", "catalog", "tests"]
 }
 ```
 
