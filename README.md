@@ -97,6 +97,12 @@ the coding agent is the developer, whoever launched it is the client, and they t
 
 ```
 quality-gate task start "<request>"        1. look for what exists: validated rules, knowledge, existing code
+quality-gate task plan --story "<title>" --accept "<how the client checks it>" [--touches "<modules>"] --story …
+                                           before classify, for a vague request or one over several features: the
+                                           client validates the split into small stories (order, wording, acceptance)
+                                           on their live view, or asks for another split; no code before that
+quality-gate task start --next             starts the next story of the validated split, its acceptance already
+                                           validated; done shows the next story once this one is delivered
 quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"
                                            the client is asked to confirm the acceptance ("yes", or a correction:
                                            then classify again) and to give one concrete example, which becomes

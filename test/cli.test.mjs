@@ -247,6 +247,41 @@ test('size: a task that touches more modules than size.maxModules is refused at 
   assert.match(journal, /one rename across the four/);
 });
 
+const taskJson = (root) => JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8'));
+const planQuestion = (root) => taskJson(root).questions.find((q) => q.kind === 'plan');
+function proposeInvoicesPlan(root) {
+  gate(root, 'task', 'start', 'send my invoices and see who owes me');
+  return gate(root, 'task', 'plan', '--story', 'enter an invoice', '--accept', 'it shows in the list', '--touches', 'src/core', '--story', 'see late invoices', '--accept', 'late ones come first');
+}
+
+test('plan: a vague request is split into stories the client validates, then each story is a small task of its own', () => {
+  const root = tddProject();
+  const proposed = proposeInvoicesPlan(root);
+  assert.equal(proposed.status, 0, proposed.stderr);
+  assert.match(hookWrite(root, 'src/core/add.test.ts').stderr, /step "question"/, 'nothing is written before the split is validated');
+  assert.deepEqual(planQuestion(root).stories.map((s) => s.title), ['enter an invoice', 'see late invoices']);
+  const [enter, late] = planQuestion(root).stories;
+  gate(root, 'task', 'answer', String(planQuestion(root).n), JSON.stringify({ stories: [late, enter] }));
+  const first = gate(root, 'task', 'start', '--next');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Story 1\/2: see late invoices/);
+  assert.equal(taskJson(root).accept, 'late ones come first', 'the acceptance the client validated in the split');
+  classify(root, 'no-rule', '--existing', 'nothing');
+  assert.deepEqual(taskJson(root).questions.map((q) => q.kind), ['example'], 'the acceptance is not asked twice');
+  const done = gate(root, 'task', 'done');
+  assert.match(done.stdout, /Next story \(2\/2\): enter an invoice[\s\S]*task start --next/);
+  const journal = readdirSync(join(root, 'docs/journal')).map((f) => readFileSync(join(root, 'docs/journal', f), 'utf8')).join('');
+  assert.match(journal, /send my invoices and see who owes me[\s\S]*1\. see late invoices/);
+});
+
+test('plan: when the client asks for another split, the agent proposes again before any story starts', () => {
+  const root = tddProject();
+  proposeInvoicesPlan(root);
+  gate(root, 'task', 'answer', String(planQuestion(root).n), 'split by client first');
+  assert.match(gate(root, 'task', 'status').stdout, /another split: "split by client first"[\s\S]*task plan --story/);
+  assert.match(gate(root, 'task', 'start', '--next').stderr, /another split/);
+});
+
 function guardProject() {
   const root = tddProject();
   writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');

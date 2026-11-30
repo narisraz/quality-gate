@@ -17,6 +17,10 @@
  *                                           close: refused while tests fail, while an added core line is run by
  *                                           no test (tests.coverage), or while the refactor checks fail
  *
+ *   quality-gate task plan --story "<title>" --accept "<…>" [--touches "<modules>"] --story …
+ *                                           before classify, for a vague request or one over several features: the client
+ *                                           validates the split into small stories; then each story is a task of its own:
+ *   quality-gate task start --next          starts the next story of the validated split (its acceptance already validated)
  *   quality-gate task guard --file <core file> --find "<text>" --plant "<bug>"
  *                                           instead of red, for a test that guards code which already works: the bug is
  *                                           planted, the tests must fail, the file is put back (repeat for each guard)
@@ -40,6 +44,7 @@ import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph, moduleOf } from './map.mjs';
 import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, FULL, liveOf } from './live.mjs';
 import context from './context.mjs';
+import { nextStory, parseStories, PLAN_QUESTION, planOutcome, readPlan, savePlan, storyDelivered, YES } from './plan.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
@@ -129,7 +134,6 @@ const ASK = {
   en: { accept: (a) => `Is this how you will check it is done? "${a}" Answer "yes", or correct it.`, example: 'Give one concrete example of what you expect: a situation and the result you want. It becomes the first test.' },
   fr: { accept: (a) => `C'est bien comme ça que tu vérifieras que c'est fini ? « ${a} » Réponds « oui », ou corrige-le.`, example: 'Donne un exemple concret de ce que tu attends : une situation et le résultat voulu. Il deviendra le premier test.' },
 };
-const YES = /^\s*(yes|yep|ok|okay|oui|ouais|d'accord|d’accord|c'est (bien )?ça|c’est (bien )?ça|valid|✓)/i;
 const lastOf = (task, kind) => (task.questions ?? []).filter((q) => q.kind === kind).at(-1);
 /** The client's concrete example, the first test of the task (null until they give it). */
 export const exampleOf = (task) => lastOf(task, 'example')?.answer ?? null;
@@ -152,7 +156,10 @@ export function step(cfg, task = readTask(cfg)) {
     const how = liveOf(cfg) ? 'They answer on their live view: quality-gate task wait' : 'Ask the person who launched you now, then: quality-gate task answer <n> "<their answer>"';
     return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. ${how}.` };
   }
-  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first.' };
+  const split = planOutcome(task);
+  if (split?.redo) return { name: 'plan', next: `The client asked for another split: "${split.redo}". Propose it again: quality-gate task plan --story "<title>" --accept "<how they check it>" --story …` };
+  if (split?.stories) return { name: 'split', next: 'The client validated the split. Start its first story: quality-gate task start --next' };
+  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first. A vague request, or one over several features, is split first: quality-gate task plan --story "<title>" --accept "<…>" --story …' };
   const corrected = correctedAcceptance(task);
   if (corrected) return { name: 'acceptance', next: `The client corrected the acceptance: "${corrected}". Classify again with their words: quality-gate task classify ${task.kind} --existing "${task.existing}" --accept "<their criterion>".` };
   if (task.kind !== 'no-rule') {
@@ -176,7 +183,7 @@ export function beforeWrite(cfg, file) {
   if (!task) return `No task started. ${step(cfg, null).next}`;
   if (isTestFile(cfg, rel) || rel.startsWith(`${cfg.knowledge}/`)) {
     const before = step(cfg, task);
-    if (['question', 'acceptance'].includes(before.name)) return `${rel} is a test and the task is at step "${before.name}": the client confirms what is asked before any test. ${before.next}`;
+    if (['question', 'acceptance', 'plan', 'split'].includes(before.name)) return `${rel} is a test and the task is at step "${before.name}": the client confirms what is asked before any test. ${before.next}`;
     const isRule = /\/rules\//.test(rel) || rel.startsWith(`${cfg.knowledge}/`);
     if (isRule && task.kind === 'no-rule') return `The task was classified "no-rule" but ${rel} is a rule: classify it again (quality-gate task classify rule-change|new-rule …).`;
     task.testsWritten = [...new Set([...(task.testsWritten ?? []), rel])];
@@ -279,34 +286,59 @@ async function guard(cfg, current, { file = '', find = '', plant = '' }) {
   return true;
 }
 
+/** `task start --next`: closes a request whose split the client validated (journal kept), then gives its next story. */
+async function splitInto(cfg, current) {
+  let plan = readPlan(cfg);
+  if (current) {
+    const split = planOutcome(current);
+    if (!split?.stories) throw new Error(split?.redo ? step(cfg, current).next : `The open task "${current.request}" has no validated split. ${step(cfg, current).next}`);
+    plan = { request: current.request, from: current.id, stories: split.stories.map((s) => ({ ...s })) };
+    savePlan(cfg, plan);
+    current.split = plan.stories;
+    const journal = cfg.docs.journal ? writeJournal(cfg, current, null, []) : null;
+    rmSync(taskFile(cfg));
+    await emit(cfg, current, { type: 'done', text: `${plan.stories.length} stories`, data: { journal, split: plan.stories } });
+    log(cfg, `split ${JSON.stringify(current.request)} into ${plan.stories.length}`);
+  }
+  const story = nextStory(plan);
+  if (!story) throw new Error('No validated split waits for its next story. Start a request: quality-gate task start "<…>"');
+  return story;
+}
+
 export default async function task(cfg, [sub, ...rest]) {
   const current = readTask(cfg);
+  let story = null;
+  if (sub === 'start' && rest[0] === '--next') {
+    story = await splitInto(cfg, current);
+    console.log(`Story ${story.n}/${story.of}: ${story.title} (from "${story.parent}")`);
+  }
   if (sub === 'start') {
-    const request = rest.join(' ').trim();
+    const request = story ? story.title : rest.join(' ').trim();
     if (!request) throw new Error('Usage: quality-gate task start "<the request in a few words>"');
-    if (current) throw new Error(`A task is already open in this folder: "${current.request}". Close it first (quality-gate task done), or, for a session working in parallel, use its own git worktree: git worktree add ../<name> -b <branch>`);
+    if (current && !story) throw new Error(`A task is already open in this folder: "${current.request}". Close it first (quality-gate task done), or, for a session working in parallel, use its own git worktree: git worktree add ../<name> -b <branch>`);
     await context(cfg, request);
     const head = git(cfg, 'rev-parse', 'HEAD');
     const startedAt = new Date().toISOString();
     const base = head.status === 0 ? head.stdout.trim() : null;
     // Changes already in the folder before the task are not the task's: only later ones are checked.
     const shas = Object.fromEntries(changedFiles(cfg, base).map((f) => [f.file, contentSha(cfg, f.file)]));
-    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
+    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg), ...(story ? { story: { n: story.n, of: story.of, parent: story.parent, accept: story.accept }, accept: story.accept } : {}) });
     log(cfg, `start ${JSON.stringify(request)}`);
-    await emit(cfg, readTask(cfg), { type: 'start', step: 'classify' });
+    await emit(cfg, readTask(cfg), { type: 'start', step: 'classify', ...(story ? { data: { story: readTask(cfg).story } } : {}) });
     console.log(`\nTask started. Next: ${step(cfg).next}`);
     return true;
   }
   if (!current) throw new Error(`No task open. ${step(cfg, null).next}`);
   if (sub === 'classify') {
     const kind = rest[0];
-    const { existing = '', accept = '' } = flags(rest.slice(1));
+    const { existing = '', accept = current.story?.accept ?? '' } = flags(rest.slice(1));
     if (!KINDS.includes(kind)) throw new Error(`Kind must be one of: ${KINDS.join(', ')}`);
     if (!existing) throw new Error('Say what already exists and what you reuse: --existing "<…>" (or --existing "nothing").');
     if (!accept) throw new Error('Say how the client will check it is done, in their words: --accept "<…>". If you do not know, ask the person who launched you before going on.');
     Object.assign(current, { kind, existing, accept });
     const words = ASK[cfg.docs?.lang] ?? ASK.en;
-    const asked = [{ kind: 'accept', question: words.accept(accept) }];
+    // A story's acceptance was validated with the split: asked again only when the agent changed it.
+    const asked = current.story?.accept === accept ? [] : [{ kind: 'accept', question: words.accept(accept) }];
     if (!lastOf(current, 'example')) asked.push({ kind: 'example', question: words.example });
     for (const a of asked) a.n = addQuestion(cfg, current, a.kind, a.question);
     saveTask(cfg, current);
@@ -314,6 +346,18 @@ export default async function task(cfg, [sub, ...rest]) {
     await emit(cfg, current, { type: 'classify', step: step(cfg, current).name, data: { kind, existing, accept } });
     for (const a of asked) await emit(cfg, current, { type: 'ask', text: a.question, data: { n: a.n, kind: a.kind } });
     console.log(`Classified: ${kind}. The client confirms it before any test:\n${asked.map((a) => `  #${a.n} ${a.question}`).join('\n')}\nNext: ${step(cfg, current).next}`);
+    return true;
+  }
+  if (sub === 'plan') {
+    if (current.kind || current.testsWritten?.length) throw new Error('A split comes before classify, while nothing is written: cancel this task and start the request again to split it.');
+    const stories = parseStories(rest);
+    const question = PLAN_QUESTION[cfg.docs?.lang] ?? PLAN_QUESTION.en;
+    const n = addQuestion(cfg, current, 'plan', question);
+    current.questions.at(-1).stories = stories;
+    saveTask(cfg, current);
+    log(cfg, `plan #${n} ${JSON.stringify(stories.map((s) => s.title))}`);
+    await emit(cfg, current, { type: 'ask', text: question, data: { n, kind: 'plan', stories } });
+    console.log(`Split #${n} proposed to the client:\n${stories.map((s, i) => `  ${i + 1}. ${s.title}: ${s.accept}`).join('\n')}\nNext: ${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'ask') {
@@ -442,6 +486,7 @@ export default async function task(cfg, [sub, ...rest]) {
     await refreshGenerated(cfg);
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
+    const next = storyDelivered(cfg, current);
     await emit(cfg, current, { type: 'done', text: refactored, files: changedFiles(cfg, current.base), data: { journal, decisions: newDecisions } });
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
@@ -460,8 +505,9 @@ export default async function task(cfg, [sub, ...rest]) {
       ...(current.remarks ?? []).map((r) => `  Remark:     ${remarkLine(r)} → ${r.reply}`),
       ...(journal ? [`  Journal:    ${journal}`] : []),
       'Then deliver it (commit, with the journal entry) before the next small task.',
+      ...(next ? [`Next story (${next.n}/${next.of}): ${next.title}. Once the client has seen this delivery: quality-gate task start --next`] : current.story ? [`All ${current.story.of} stories of "${current.story.parent}" are delivered.`] : []),
     ].join('\n'));
     return true;
   }
-  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | guard --file <f> --find "<…>" --plant "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | cancel "<why>" | red | green | status | done');
+  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | guard --file <f> --find "<…>" --plant "<…>" | plan --story "<…>" --accept "<…>" --story … | start --next | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | cancel "<why>" | red | green | status | done');
 }
