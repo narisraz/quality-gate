@@ -1,6 +1,6 @@
 {
   "name": "@narisraz/quality-gate",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Quality gates for AI-written code: human-validated business rules, a knowledge registry, reuse and duplication checks, code-health ratchets. One command blocks the deploy.",
   "type": "module",
   "license": "MIT",

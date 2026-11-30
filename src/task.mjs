@@ -17,6 +17,10 @@
  *                                           close: refused while tests fail, while an added core line is run by
  *                                           no test (tests.coverage), or while the refactor checks fail
  *
+ *   quality-gate task reply <n> "<answer>"  answers the client's remark #n on lines of the code (live view); the hooks
+ *                                           hand each new remark to the agent and keep it from stopping, and done
+ *                                           waits, until every remark has its reply
+ *
  * A new test written after green needs a new red before more core code: each piece of production code is
  * asked for by a failing test, so the agent does not invent code nobody asked for.
  * `quality-gate hook before-edit` (Claude Code PreToolUse) enforces it: writing source code needs a started
@@ -28,7 +32,7 @@ import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph } from './map.mjs';
-import { changedFiles, emit, fetchAnswers, liveOf } from './live.mjs';
+import { changedFiles, emit, fetchAnswers, fetchRemarks, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -125,6 +129,26 @@ export async function syncAnswers(cfg, task = readTask(cfg)) {
   return got;
 }
 
+/** The client's remarks on the code, from the live view: records the new ones and returns them (told: false). */
+export async function syncRemarks(cfg, task = readTask(cfg)) {
+  if (!task) return [];
+  const remarks = await fetchRemarks(cfg, task);
+  if (!remarks) return [];
+  const known = new Map((task.remarks ?? []).map((r) => [r.n, r]));
+  const fresh = [];
+  for (const r of remarks) {
+    if (known.has(r.n)) continue;
+    const rec = { n: r.n, file: r.file, from: r.from, to: r.to, text: r.text, by: r.by, at: r.at, reply: r.reply ?? null };
+    known.set(r.n, rec);
+    fresh.push(rec);
+    log(cfg, `remark #${r.n} ${r.file}:${r.from}-${r.to} ${JSON.stringify(r.text)}`);
+  }
+  if (fresh.length) { task.remarks = [...known.values()].sort((a, b) => a.n - b.n); saveTask(cfg, task); }
+  return fresh;
+}
+export const openRemarks = (task) => (task?.remarks ?? []).filter((r) => r.reply == null);
+export const remarkLine = (r) => `#${r.n} ${r.file}:${r.from === r.to ? r.from : `${r.from}-${r.to}`}: ${r.text}`;
+
 const WAIT_STEP_MS = 5000;
 
 /** The generated documents (map of the code, AGENTS.md, catalog of helpers) follow the code of the task. */
@@ -201,6 +225,18 @@ export default async function task(cfg, [sub, ...rest]) {
     console.log(`Answer recorded. Next: ${step(cfg, current).next}`);
     return true;
   }
+  if (sub === 'reply') {
+    await syncRemarks(cfg, current);
+    const r = (current.remarks ?? []).find((x) => x.n === Number(rest[0]));
+    const reply = rest.slice(1).join(' ').trim();
+    if (!r || !reply) throw new Error(`Usage: quality-gate task reply <n> "<your answer to the client's remark>". Remarks: ${(current.remarks ?? []).map(remarkLine).join(' / ') || 'none'}`);
+    Object.assign(r, { reply, repliedAt: new Date().toISOString() });
+    saveTask(cfg, current);
+    log(cfg, `reply #${r.n} ${JSON.stringify(reply)}`);
+    await emit(cfg, current, { type: 'remark-reply', file: r.file, text: reply, data: { n: r.n } });
+    console.log(`Reply sent to the client's live view. ${openRemarks(current).length ? `Still open: ${openRemarks(current).map(remarkLine).join(' / ')}` : 'No remark left.'}`);
+    return true;
+  }
   if (sub === 'red') {
     const s = step(cfg, current);
     if (s.name !== 'red') throw new Error(`The task is at step "${s.name}". ${s.next}`);
@@ -233,6 +269,8 @@ export default async function task(cfg, [sub, ...rest]) {
   }
   if (sub === 'done') {
     const { refactored = '' } = flags(rest);
+    await syncRemarks(cfg, current);
+    if (openRemarks(current).length) throw new Error(`The client left remarks on your code: ${openRemarks(current).map(remarkLine).join(' / ')}. Answer each (change the code if they ask): quality-gate task reply <n> "<…>"`);
     if (current.coreWritten?.length) {
       if (!refactored) throw new Error(`The refactor is the step that makes the code good: review the code of this task (${current.coreWritten.join(', ')}) for ${REFACTOR}. Then close with --refactored "<what you changed, or why nothing needed it>".`);
       if (current.phase !== 'green') throw new Error(`Core code changed but the task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
@@ -263,10 +301,11 @@ export default async function task(cfg, [sub, ...rest]) {
       `  Code:       ${(current.coreWritten ?? []).join(', ') || 'none'}`,
       `  Refactor:   ${refactored || '—'}`,
       ...(current.questions ?? []).map((q) => `  Asked:      ${q.question} → ${q.answer}`),
+      ...(current.remarks ?? []).map((r) => `  Remark:     ${remarkLine(r)} → ${r.reply}`),
       ...(journal ? [`  Journal:    ${journal}`] : []),
       'Then deliver it (commit, with the journal entry) before the next small task.',
     ].join('\n'));
     return true;
   }
-  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | red | green | status | done');
+  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | red | green | status | done');
 }

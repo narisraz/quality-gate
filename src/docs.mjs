@@ -19,7 +19,7 @@ const LABELS = {
     validatedBy: 'validated by', notValidated: 'not validated yet', knowledge: 'Knowledge', entry: 'Entry', home: 'Home',
     decisions: 'Decisions', none: 'None yet.', sep: ': ',
     request: 'Request', acceptance: 'Acceptance (client)', kind: 'Kind', reused: 'Reused', questions: 'Questions to the client',
-    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions',
+    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions', remarks: 'Remarks of the client on the code',
     context: 'Context', choice: 'Choice', alternatives: 'Alternatives set aside', consequences: 'Consequences',
   },
   fr: {
@@ -28,7 +28,7 @@ const LABELS = {
     validatedBy: 'validée par', notValidated: 'pas encore validée', knowledge: 'Savoirs', entry: 'Savoir', home: 'Maison',
     decisions: 'Décisions', none: 'Aucune pour l’instant.', sep: ' : ',
     request: 'Demande', acceptance: 'Critère d’acceptation (client)', kind: 'Type', reused: 'Réutilisé', questions: 'Questions au client',
-    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions',
+    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions', remarks: 'Remarques du client sur le code',
     context: 'Contexte', choice: 'Choix', alternatives: 'Alternatives écartées', consequences: 'Conséquences',
   },
 };
@@ -90,6 +90,7 @@ export function writeJournal(cfg, task, refactored, newDecisions) {
     `**${t.kind}**${t.sep}${task.kind ?? '-'}`, '',
     `**${t.reused}**${t.sep}${task.existing ?? '-'}`, '',
     `## ${t.questions}`, '', ...list((task.questions ?? []).map((q) => `${q.question} → ${q.answer}`)), '',
+    ...(task.remarks?.length ? [`## ${t.remarks}`, '', ...list(task.remarks.map((r) => `${r.file}:${r.from === r.to ? r.from : `${r.from}-${r.to}`} ${r.text} → ${r.reply}`)), ''] : []),
     `## ${t.tests}`, '', ...list(task.testsWritten), '',
     `## ${t.code}`, '', ...list(task.coreWritten), '',
     `## ${t.refactor}`, '', refactored || '-', '',

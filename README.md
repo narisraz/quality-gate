@@ -158,14 +158,15 @@ written by `quality-gate new`: say "fais le bilan de la journée" and any sessio
 
 ## A harness for coding agents
 
-The routine is not left to memory. Three Claude Code hooks, committed in the project's `.claude/settings.json`:
+The routine is not left to memory. Four Claude Code hooks, committed in the project's `.claude/settings.json`:
 
 ```json
 {
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook session-start" }] }],
     "PreToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook before-edit" }] }],
-    "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook after-edit" }] }]
+    "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook after-edit" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook stop" }] }]
   }
 }
 ```
@@ -176,6 +177,9 @@ The routine is not left to memory. Three Claude Code hooks, committed in the pro
   refused with what to do instead. The task state (`.quality/`, git-ignored) and the rules lock cannot be written.
 - After each file, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed back to the
   model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts").
+- With the live view on, the client can select lines of the task's code and leave a remark. The next file the
+  model writes hands it the remark; the model cannot stop while a remark has no reply
+  (`quality-gate task reply <n> "<…>"`), and `task done` waits for them too. Remarks and replies go in the journal.
 
 ## Configuration
 

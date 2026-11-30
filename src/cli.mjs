@@ -15,7 +15,7 @@
   quality-gate decision "<title>"      a numbered decision record (docs/decisions/) to fill in
  *   quality-gate review [--since <date>] [--json] [--write]   what the work delivered (today by default): tasks, rules, decisions, debt
  *   quality-gate skills                  writes the project's Claude Code skills (.claude/skills: the review for the client)
-  quality-gate hook session-start|before-edit|after-edit   Claude Code hooks (see README)
+  quality-gate hook session-start|before-edit|after-edit|stop   Claude Code hooks (see README)
  *   quality-gate export [out.json]       rules and knowledge, with their status, for a review screen
  *
  * Configuration: quality.config.json in the project root (see README).

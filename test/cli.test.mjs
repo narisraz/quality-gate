@@ -319,6 +319,7 @@ test('live: steps and written lines reach the client, and only the client answer
   const { spawn } = await import('node:child_process');
   const events = [];
   const answers = [];
+  const remarks = [];
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
@@ -326,6 +327,7 @@ test('live: steps and written lines reach the client, and only the client answer
       if (req.headers.authorization !== 'Bearer agent-token') return res.writeHead(401).end();
       if (req.method === 'POST' && req.url === '/live/events') { events.push(JSON.parse(body)); return res.writeHead(200).end('{}'); }
       if (req.method === 'GET' && req.url.startsWith('/live/answers')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ answers }));
+      if (req.method === 'GET' && req.url.startsWith('/live/remarks')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ remarks }));
       res.writeHead(404).end();
     });
   });
@@ -371,6 +373,19 @@ test('live: steps and written lines reach the client, and only the client answer
     assert.deepEqual(files['src/core/add.test.ts'], { file: 'src/core/add.test.ts', status: 'A', add: 1, del: 0 });
     assert.equal(events[3].data.test, true);
     assert.equal(events[1].data.accept, 'the sum shows');
+
+    // The client comments lines of the code: the next write hands it to the model, which cannot stop before replying.
+    remarks.push({ task, n: 1, file: 'src/core/index.ts', from: 1, to: 1, text: 'why 2?', by: 'Naris', at: new Date().toISOString() });
+    const told = await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/index.ts') } }));
+    assert.match(JSON.parse(told.stdout).hookSpecificOutput.additionalContext, /#1 src\/core\/index\.ts:1: why 2\?/);
+    const again = await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/index.ts') } }));
+    assert.equal(again.stdout.trim(), '', 'a remark is handed over once');
+    const stop = await run(root, ['hook', 'stop'], '{}');
+    assert.equal(JSON.parse(stop.stdout).decision, 'block');
+    assert.match((await run(root, ['task', 'done'])).stderr, /remarks on your code/);
+    assert.equal((await run(root, ['task', 'reply', '1', 'the version after the release'])).status, 0);
+    assert.deepEqual(events.at(-1), { ...events.at(-1), type: 'remark-reply', text: 'the version after the release', data: { n: 1 } });
+    assert.equal((await run(root, ['hook', 'stop'], '{}')).stdout.trim(), '', 'replied: the model may stop');
   } finally {
     server.close();
   }

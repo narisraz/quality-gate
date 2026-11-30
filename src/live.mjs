@@ -69,6 +69,17 @@ export async function fetchAnswers(cfg, task) {
   } catch { return null; }
 }
 
+/** The client's remarks on lines of this task's code (with the reply already sent), or null when they cannot be read. */
+export async function fetchRemarks(cfg, task) {
+  const live = liveOf(cfg);
+  if (!live || !task) return null;
+  try {
+    const r = await fetch(`${live.url}/live/remarks?task=${encodeURIComponent(taskId(task))}`, { headers: headers(live), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!r.ok) return null;
+    return (await r.json()).remarks ?? [];
+  } catch { return null; }
+}
+
 /** Every file the task changed since it started: added, modified or deleted, with lines added and removed. */
 export function changedFiles(cfg, base) {
   if (!base) return [];
