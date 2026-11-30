@@ -1,0 +1,28 @@
+# Checks
+
+| Check | Fails when |
+| --- | --- |
+| `rules` | a business rule a human validated changed, or a validation commit also touches other files |
+| `lint` | a new file, function or branch goes over the limits of your ESLint config, or a known one grows |
+| `deps` | a dependency breaks your `.dependency-cruiser.cjs` (layers, purity, cycles) |
+| `dup` | a new copy-paste between two files appears (jscpd) |
+| `reuse` | a function name is defined in a second file, or a function has the same shape as another one (names, literals and types blanked out) |
+| `knowledge` | a tell-tale sign of a registered piece of knowledge (a tax rate, a date format…) appears outside its home file |
+| `catalog` | `catalog.md`, the list of existing helpers an AI reads before writing one, is stale |
+| `tests` (opt-in) | a commit changes core code (`tests.core`) without changing a test or a rule; a pure refactor says `No-test-change: <why>` in its message and is listed |
+| `constants` (opt-in) | a new top-level constant with a bare value (a rate, a limit, a regex) appears outside the home of a declared knowledge entry |
+| `readable` (opt-in) | a new test a human cannot read at a glance: longer than `readable.maxLines` lines (15) or named by fewer than `readable.minWords` words (3); known tests in `known-unreadable-tests.json` (ratchet) |
+
+## Ratchets
+
+On an existing project, `quality-gate init` records today's debt once (lint, duplication, reuse, knowledge) and
+writes the catalog. Every check is then a **ratchet**: that debt sits in the project's state folder and may only
+shrink (`--shrink` after fixing). New code cannot be worse than existing code, and nothing needs fixing on day one.
+
+## Where to run it
+
+- **Before every commit**: a git hook running `quality-gate check --fast`.
+- **Before every deploy**: first step of the host's build command, e.g. `quality-gate check && pnpm build`.
+  It works on any host (Vercel, Fly, Render, Cloudflare Pages…): it needs no git checkout and no network.
+- **On every push**: your CI, with your tests. Set `QUALITY_GATE_SINCE` to the commit before the push so `tests`
+  checks the pushed commits.
