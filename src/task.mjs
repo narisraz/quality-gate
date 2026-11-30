@@ -60,7 +60,10 @@ export const isSource = (cfg, f) => inside(cfg.sources, f);
 export function step(cfg, task = readTask(cfg)) {
   if (!task) return { name: 'none', next: 'Start the task: quality-gate task start "<the request in a few words>"' };
   const open = (task.questions ?? []).filter((q) => q.answer == null);
-  if (open.length) return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. Ask the person who launched you (in a live session, ask them now), then: quality-gate task answer <n> "<their answer>".` };
+  if (open.length) {
+    const how = liveOf(cfg) ? 'They answer on their live view: quality-gate task wait' : 'Ask the person who launched you now, then: quality-gate task answer <n> "<their answer>"';
+    return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. ${how}.` };
+  }
   if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first.' };
   if (task.kind !== 'no-rule') {
     const waiting = unvalidatedRules(cfg);
