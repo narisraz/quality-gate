@@ -326,15 +326,15 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     <div class="wrap">
       <div class="eyebrow"><b>03</b>On real projects</div>
       <h2>What it caught and measured.</h2>
-      <p class="intro">Two products run behind quality-gate today: Lanja, a bookkeeping assistant for small businesses, and Kitra, an app to book football pitches.</p>
+      <p class="intro">Two products in production run behind quality-gate today: a bookkeeping assistant for small businesses, built with it from the start, and a booking app whose existing code was put behind the gate.</p>
       <div class="figs">
-        <div class="fig"><div class="n">78.36<small>%</small></div><h3>Mutation score of Lanja's domain</h3><p>Stryker plants bugs in the business code; the tests must catch them. Unchanged after every test was rewritten to be readable.</p></div>
+        <div class="fig"><div class="n">78.36<small>%</small></div><h3>Mutation score of the bookkeeping domain</h3><p>Stryker plants bugs in the business code; the tests must catch them. Unchanged after every test was rewritten to be readable.</p></div>
         <div class="fig"><div class="n">17</div><h3>Rules and knowledge entries validated by a human</h3><p>Each one locked by its hash. Changing one fails the gate until it is validated again.</p></div>
-        <div class="fig"><div class="n">1<small>Ar</small></div><h3>The bug a Dafny proof found</h3><p>Above 2<sup>53</sup>, an entry unbalanced by one ariary was accepted. Lanja's ledger core is now proven for every input.</p></div>
-        <div class="fig"><div class="n">$0.82</div><h3>A real task, end to end</h3><p>A Claude Code agent took a feature on a copy of Lanja and followed every gate under the hooks, in 25 turns.</p></div>
+        <div class="fig"><div class="n">1<small>Ar</small></div><h3>The bug a Dafny proof found</h3><p>Above 2<sup>53</sup>, an entry unbalanced by one ariary was accepted. The ledger core is now proven for every input.</p></div>
+        <div class="fig"><div class="n">$0.82</div><h3>A real task, end to end</h3><p>A Claude Code agent took a feature on a copy of the bookkeeping app and followed every gate under the hooks, in 25 turns.</p></div>
       </div>
       <div class="debt">
-        <div class="lbl">Kitra's debt, frozen on day one<small>These figures may only go down. New code is held to zero.</small></div>
+        <div class="lbl">The booking app's debt, frozen on day one<small>These figures may only go down. New code is held to zero.</small></div>
         <div><span>915</span><em>lint findings</em></div>
         <div><span>430</span><em>copy-pastes</em></div>
         <div><span>1,002</span><em>duplicate functions</em></div>
