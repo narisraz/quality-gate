@@ -135,3 +135,24 @@ test('a new bare-value constant fails outside a knowledge home', () => {
   assert.match(r.stderr, /src\/new\.ts:1 DELAY_MS = 24 \* 3600 \* 1000/);
   assert.match(r.stderr, /src\/new\.ts:2 EMAIL = \/@\//);
 });
+
+test('context lists existing code, knowledge and rules for a request', () => {
+  const entry = `import { knowledge } from '${KNOWLEDGE}';\nexport default knowledge('La TVA se calcule à un seul endroit', { why: 'un taux', home: 'src/tva.ts', forbidden: [{ pattern: 'x', meaning: 'x' }] });\n`;
+  const root = project({ 'knowledge/tva.knowledge.mjs': entry, 'src/tva.ts': '/** TVA d\'un montant HT. */\nexport const tvaSurHt = (ht: number) => ht / 5;\n', 'src/autre.ts': 'export const rien = 1;\n' });
+  const r = gate(root, 'context', 'calculer la TVA d’une facture');
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /La TVA se calcule à un seul endroit → src\/tva\.ts/);
+  assert.match(r.stdout, /tvaSurHt \(function\) src\/tva\.ts:2 — TVA d'un montant HT\./);
+  assert.doesNotMatch(r.stdout, /rien/);
+});
+
+test('after-edit hook hands a duplicate back to the model with exit 2', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['reuse'] }), 'src/a.ts': 'export const double = (n: number) => n * 2;\n' });
+  writeFileSync(join(root, 'src/b.ts'), 'export const double = (x: number) => x + x;\n');
+  const r = spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, encoding: 'utf8', input: JSON.stringify({ tool_input: { file_path: join(root, 'src/b.ts') } }) });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /after writing src\/b\.ts/);
+  assert.match(r.stderr, /`double` is defined in 2 files/);
+  const start = gate(root, 'hook', 'session-start');
+  assert.match(start.stdout, /quality-gate context/);
+});

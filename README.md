@@ -77,6 +77,27 @@ The checks judge code after it is written. The habit they back is the one a seni
 3. **Write the test first**, then the code (`tests`).
 4. **Refactor**: bring duplicated knowledge home; the ratchets show the debt went down, never up.
 
+## A harness for coding agents
+
+The routine is not left to memory. Two Claude Code hooks, committed in the project's `.claude/settings.json`,
+put it in front of the model:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook session-start" }] }],
+    "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "npx --no-install quality-gate hook after-edit" }] }]
+  }
+}
+```
+
+- At the start of a session, the routine above is added to the model's context.
+- After each file the model writes, `reuse`, `knowledge` and `constants` run (a few seconds). A problem is handed
+  back to the model at once ("`ajouterJours` already exists in packages/domain/src/dates.ts"), so it fixes it
+  while coding instead of at commit time.
+- `quality-gate context "<request>"` lists what already exists on a subject — validated rules, declared knowledge,
+  existing code — the first step of the routine.
+
 ## Configuration
 
 `quality.config.json` at the project root (all keys optional):
