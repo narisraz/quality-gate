@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>quality-gate</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Quality gates for AI-written code: human-validated business rules, TDD enforced by Claude Code hooks, duplication and reuse checks, ratchets, a live view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500;700&display=swap">
+<style>
+/* Layout: a road checkpoint. Concrete ground, hazard-striped bands between sections, a boom barrier in the hero,
+   the routine as a line of numbered gates, the checks printed on an inspection ticket.
+   Spacing scale: 4 8 12 16 24 32 48 64 96. */
+:root {
+  --ground: #E4E6E1; --slab: #F2F3EF; --ink: #121412; --ink-2: #4A4F48; --rule: #C3C7BE;
+  --amber: #F2B705; --amber-ink: #121412; --stop: #C7321F; --go: #1E7A44;
+  --ticket: #FBFBF7; --ticket-line: #D6D8CF;
+  --term: #121412; --term-fg: #E4E6E1; --term-dim: #8A9087;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "Martian Mono", ui-monospace, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px; --s9: 96px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --ground: #161816; --slab: #1F221F; --ink: #ECEDE8; --ink-2: #A3A89F; --rule: #343832;
+  --amber: #F2B705; --amber-ink: #121412; --stop: #FF6B55; --go: #47C47A;
+  --ticket: #232623; --ticket-line: #393D37;
+  --term: #0B0C0B; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --ground: #161816; --slab: #1F221F; --ink: #ECEDE8; --ink-2: #A3A89F; --rule: #343832;
+  --amber: #F2B705; --amber-ink: #121412; --stop: #FF6B55; --go: #47C47A;
+  --ticket: #232623; --ticket-line: #393D37;
+  --term: #0B0C0B; color-scheme: dark }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { background: var(--ground); color: var(--ink); font: 400 17px/1.6 var(--body); margin: 0; }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: var(--amber); }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+code { font: 500 0.78em/1 var(--mono); background: var(--slab); border: 1px solid var(--rule); padding: 3px 6px; white-space: nowrap; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.hazard { height: 14px; background: repeating-linear-gradient(-45deg, var(--amber) 0 14px, var(--amber-ink) 14px 28px); }
+.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); display: flex; gap: var(--s3); align-items: center; }
+.eyebrow b { background: var(--ink); color: var(--ground); padding: 2px 8px; font-weight: 700; }
+h2 { font: 900 clamp(40px, 6vw, 72px)/0.92 var(--display); text-transform: uppercase; letter-spacing: 0.005em; margin: var(--s4) 0 var(--s5); text-wrap: balance; }
+.intro { max-width: 40em; color: var(--ink-2); margin: 0; }
+
+/* top bar */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink); }
+header.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--ink); color: var(--ground); }
+header.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding-block: var(--s3); }
+.brand { display: flex; align-items: center; gap: var(--s3); font: 900 24px/1 var(--display); text-transform: uppercase; letter-spacing: 0.02em; text-decoration: none; white-space: nowrap; }
+.brand i { width: 22px; height: 22px; background: repeating-linear-gradient(-45deg, var(--amber) 0 5px, var(--ink) 5px 10px); border: 2px solid var(--amber); }
+nav.links { display: flex; gap: var(--s5); align-items: center; }
+nav.links a { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.04em; text-decoration: none; white-space: nowrap; opacity: 0.8; }
+nav.links a:hover { opacity: 1; }
+nav.links a.gh { opacity: 1; background: var(--amber); color: var(--amber-ink); padding: 8px 12px; font-weight: 700; }
+@media (max-width: 800px) { nav.links a:not(.gh) { display: none; } }
+
+/* hero */
+.hero .wrap { padding-block: var(--s8) var(--s7); display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s7); align-items: end; }
+.hero h1 { font: 900 clamp(64px, 11vw, 148px)/0.84 var(--display); text-transform: uppercase; margin: var(--s4) 0 var(--s5); letter-spacing: -0.005em; }
+.hero h1 span { display: block; }
+.hero h1 .mark { color: var(--stop); }
+.lede { font-size: 19px; color: var(--ink-2); margin: 0 0 var(--s6); max-width: 32em; }
+.lede strong { color: var(--ink); font-weight: 600; }
+.cmd { display: flex; align-items: center; gap: var(--s3); background: var(--ink); color: var(--ground); padding: var(--s3) var(--s3) var(--s3) var(--s4); font: 500 13px/1.5 var(--mono); min-width: 0; }
+.cmd + .cmd { margin-top: var(--s2); }
+.cmd .p { color: var(--amber); user-select: none; }
+.cmd .t { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.cmd button { flex: none; font: 700 11px/1 var(--mono); text-transform: uppercase; color: var(--amber-ink); background: var(--amber); border: 0; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+.cta { display: flex; gap: var(--s3); margin-top: var(--s5); flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; padding: 14px 20px; font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; text-decoration: none; white-space: nowrap; border: 2px solid var(--ink); }
+.btn.solid { background: var(--ink); color: var(--ground); }
+
+/* the checkpoint: barrier + booth */
+.post { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.barrier { width: 100%; max-width: 100%; height: auto; display: block; overflow: visible; }
+.barrier .arm { transform-origin: 46px 240px; animation: lift 9s ease-in-out infinite; }
+.barrier .lamp-stop { animation: stopLamp 9s steps(1) infinite; }
+.barrier .lamp-go { animation: goLamp 9s steps(1) infinite; }
+@keyframes lift { 0%, 52% { transform: rotate(0deg); } 62%, 92% { transform: rotate(-30deg); } 100% { transform: rotate(0deg); } }
+@keyframes stopLamp { 0% { opacity: 1; } 55% { opacity: 0.18; } 95% { opacity: 1; } }
+@keyframes goLamp { 0% { opacity: 0.18; } 55% { opacity: 1; } 95% { opacity: 0.18; } }
+.term { background: var(--term); color: var(--term-fg); font: 400 12px/1.7 var(--mono); border-top: 6px solid var(--amber); min-width: 0; }
+.term .head { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s4); color: var(--term-dim); border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.term pre { margin: 0; padding: var(--s4); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.term .dim { color: var(--term-dim); } .term .no { color: #FF7A66; font-weight: 700; } .term .ok { color: #5DD493; font-weight: 700; } .term .k { color: var(--amber); }
+
+/* sections */
+section.part { padding-block: var(--s9); }
+section.part.alt { background: var(--slab); }
+
+/* routine: a road of gates */
+.road { list-style: none; margin: var(--s7) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s6) var(--s5); counter-reset: g; }
+.road li { counter-increment: g; position: relative; padding-top: var(--s7); border-top: 4px solid var(--ink); }
+.road li::before { content: counter(g, decimal-leading-zero); position: absolute; top: -4px; left: 0; font: 900 28px/1 var(--display); background: var(--ink); color: var(--ground); padding: 6px 10px 4px; }
+.road li.lock { border-top-color: var(--stop); }
+.road li.lock::before { background: var(--stop); color: #fff; }
+.road li.lock::after { content: "locked until red"; position: absolute; top: 8px; right: 0; font: 700 10px/1 var(--mono); text-transform: uppercase; color: var(--stop); letter-spacing: 0.04em; white-space: nowrap; }
+.road h3 { font: 700 26px/1 var(--display); text-transform: uppercase; margin: 0 0 var(--s2); letter-spacing: 0.01em; }
+.road p { margin: 0 0 var(--s3); color: var(--ink-2); font-size: 15px; }
+.road .c { display: block; font: 500 11px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.guard { margin-top: var(--s7); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4); align-items: start; max-width: 52em; }
+.guard .tag { font: 700 11px/1 var(--mono); text-transform: uppercase; background: var(--amber); color: var(--amber-ink); padding: 6px 8px; white-space: nowrap; }
+.guard p { margin: 0; color: var(--ink-2); }
+@media (max-width: 960px) { .road { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .road { grid-template-columns: minmax(0, 1fr); } }
+
+/* checks: inspection ticket */
+.ticketrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s7); align-items: start; }
+.ticket { background: var(--ticket); border: 1px solid var(--ticket-line); position: relative; font: 400 13px/1.5 var(--mono); box-shadow: 0 20px 40px -28px rgba(0,0,0,0.5); }
+.ticket::before, .ticket::after { content: ""; position: absolute; left: 0; right: 0; height: 10px; background: radial-gradient(circle at 6px 0, var(--ground) 5px, transparent 5.5px) 0 0 / 12px 10px repeat-x; }
+.ticket::before { top: -1px; }
+.ticket::after { bottom: -1px; transform: rotate(180deg); }
+.ticket .th { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s5) var(--s5) var(--s3); border-bottom: 2px dashed var(--ticket-line); font-size: 11px; text-transform: uppercase; color: var(--ink-2); letter-spacing: 0.04em; }
+.ticket .th b { color: var(--ink); }
+.ticket dl { margin: 0; padding: var(--s2) var(--s5) var(--s5); }
+.ticket .row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s4); padding-block: var(--s3); border-bottom: 1px solid var(--ticket-line); }
+.ticket .row:last-child { border-bottom: 0; }
+.ticket dt { font-weight: 700; white-space: nowrap; }
+.ticket dt small { display: block; font-weight: 400; font-size: 10px; color: var(--ink-2); text-transform: uppercase; margin-top: 2px; }
+.ticket dd { margin: 0; font-family: var(--body); font-size: 15px; color: var(--ink-2); }
+.ratchet { margin-top: var(--s6); display: flex; flex-direction: column; gap: var(--s4); }
+.ratchet p { margin: 0; color: var(--ink-2); }
+.where { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.where div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--s4); padding-block: var(--s3); border-top: 2px solid var(--ink); font-size: 15px; }
+.where b { font: 700 11px/1.6 var(--mono); text-transform: uppercase; }
+@media (max-width: 860px) { .ticketrow { grid-template-columns: minmax(0, 1fr); gap: var(--s6); } }
+@media (max-width: 480px) { .ticket .row { grid-template-columns: minmax(0, 1fr); gap: var(--s1); } .ticket dl, .ticket .th { padding-left: var(--s4); padding-right: var(--s4); } }
+
+/* results: stencil numbers */
+.figs { margin-top: var(--s7); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 4px solid var(--ink); }
+.fig { padding: var(--s5) var(--s5) var(--s5) 0; display: flex; flex-direction: column; gap: var(--s2); }
+.fig + .fig { padding-left: var(--s5); border-left: 1px solid var(--rule); }
+.fig .n { font: 900 clamp(56px, 7vw, 88px)/0.9 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fig .n small { font-size: 0.42em; margin-left: 4px; }
+.fig h3 { font: 600 16px/1.35 var(--body); margin: 0; }
+.fig p { margin: 0; color: var(--ink-2); font-size: 14px; }
+.debt { margin-top: var(--s6); background: var(--ink); color: var(--ground); display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 1fr)); gap: var(--s5); padding: var(--s5); align-items: end; }
+.debt .lbl { font: 700 24px/1 var(--display); text-transform: uppercase; }
+.debt .lbl small { display: block; font: 400 13px/1.5 var(--body); text-transform: none; opacity: 0.75; margin-top: var(--s2); }
+.debt div span { display: block; font: 900 48px/1 var(--display); color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.debt div em { font: 500 11px/1.4 var(--mono); font-style: normal; text-transform: uppercase; opacity: 0.8; }
+@media (max-width: 960px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fig:nth-child(3) { border-left: 0; padding-left: 0; } .fig:nth-child(n+3) { border-top: 1px solid var(--rule); } .debt { grid-template-columns: repeat(2, minmax(0, 1fr)); } .debt .lbl { grid-column: 1 / -1; } }
+@media (max-width: 520px) { .figs { grid-template-columns: minmax(0, 1fr); } .fig + .fig { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); } }
+
+/* live view */
+.liverow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s7); align-items: start; margin-top: var(--s6); }
+.feats { display: grid; gap: var(--s5); }
+.feats div { border-left: 4px solid var(--amber); padding-left: var(--s4); }
+.feats h3 { font: 700 22px/1.05 var(--display); text-transform: uppercase; margin: 0 0 var(--s2); }
+.feats p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.live { background: var(--ticket); border: 2px solid var(--ink); font-size: 14px; }
+.live .lh { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); font: 500 11px/1.4 var(--mono); text-transform: uppercase; flex-wrap: wrap; }
+.live .ev { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--ticket-line); align-items: baseline; }
+.live .ev time { font: 400 11px/1 var(--mono); color: var(--ink-2); }
+.live .ev p { margin: 0; }
+.live .ask { background: color-mix(in srgb, var(--amber) 22%, transparent); }
+.chip { display: inline-block; font: 700 10px/1 var(--mono); text-transform: uppercase; padding: 4px 6px; margin-right: var(--s2); white-space: nowrap; color: #fff; }
+.chip.red { background: var(--stop); } .chip.green { background: var(--go); } .chip.wait { background: var(--amber); color: var(--amber-ink); }
+.live .note { padding: var(--s3) var(--s4); font: 400 11px/1.5 var(--mono); color: var(--ink-2); }
+@media (max-width: 860px) { .liverow { grid-template-columns: minmax(0, 1fr); gap: var(--s6); } }
+
+/* docs: four signs */
+.signs { margin-top: var(--s7); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
+.signs div { background: var(--ticket); border: 2px solid var(--ink); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); }
+.signs h3 { font: 900 28px/0.95 var(--display); text-transform: uppercase; margin: 0; }
+.signs p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.signs .path { font: 500 11px/1.4 var(--mono); color: var(--ink); overflow-wrap: anywhere; margin-top: auto; padding-top: var(--s3); border-top: 1px dashed var(--ticket-line); }
+@media (max-width: 960px) { .signs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .signs { grid-template-columns: minmax(0, 1fr); } }
+
+/* new project */
+.start { background: var(--ink); color: var(--ground); }
+.start .eyebrow { color: var(--ground); opacity: 0.8; } .start .eyebrow b { background: var(--amber); color: var(--amber-ink); }
+.start .intro { color: var(--ground); opacity: 0.8; }
+.startrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s7); align-items: start; margin-top: var(--s6); }
+.start .cmd { background: var(--ground); color: var(--ink); font-size: 15px; padding: var(--s4) var(--s3) var(--s4) var(--s5); }
+.start .cmd .p { color: var(--stop); }
+.start ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.start li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s3); font-size: 15px; opacity: 0.9; }
+.start li::before { content: ""; width: 12px; height: 12px; margin-top: 6px; background: var(--amber); }
+.start li b { font-weight: 600; }
+.start code { background: transparent; border-color: rgba(255,255,255,0.25); color: inherit; }
+:root[data-theme="dark"] .start code { border-color: rgba(0,0,0,0.25); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .start code { border-color: rgba(0,0,0,0.25); } }
+@media (max-width: 860px) { .startrow { grid-template-columns: minmax(0, 1fr); gap: var(--s6); } }
+
+footer .wrap { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6); font: 500 12px/1.4 var(--mono); text-transform: uppercase; color: var(--ink-2); }
+footer .wrap div { display: flex; gap: var(--s5); flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: var(--s6); padding-block: var(--s7) var(--s6); }
+  section.part { padding-block: var(--s8); }
+}
+@media (max-width: 640px) { .cmd { align-items: flex-start; font-size: 12px; } .start .cmd { font-size: 13px; } .cmd .t { white-space: normal; overflow-wrap: anywhere; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .barrier .arm, .barrier .lamp-stop, .barrier .lamp-go { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top"><i aria-hidden="true"></i>quality-gate</a>
+    <nav class="links" aria-label="Sections">
+      <a href="#routine">Routine</a>
+      <a href="#checks">Checks</a>
+      <a href="#proof">Results</a>
+      <a href="#live">Live view</a>
+      <a href="#start">New project</a>
+      <a href="docs/">Docs</a>
+      <a class="gh" href="https://github.com/narisraz/quality-gate">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="hazard" aria-hidden="true"></div>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <div class="eyebrow"><b>npm</b>@narisraz/quality-gate · MIT</div>
+        <h1><span>No step</span><span class="mark">skipped.</span></h1>
+        <p class="lede">A coding agent writes faster than anyone can review. quality-gate is the checkpoint in front of every commit and every deploy: <strong>checks a machine runs every time</strong>, <strong>business rules a human validates</strong>, and <strong>Claude Code hooks</strong> that make the agent work like a senior developer.</p>
+        <div class="cmd"><span class="p">$</span><span class="t" id="c1">pnpm add -D @narisraz/quality-gate eslint</span><button type="button" data-copy="c1">Copy</button></div>
+        <div class="cmd"><span class="p">$</span><span class="t" id="c2">pnpm exec quality-gate check</span><button type="button" data-copy="c2">Copy</button></div>
+        <div class="cta">
+          <a class="btn solid" href="docs/">Read the docs</a>
+          <a class="btn" href="https://github.com/narisraz/quality-gate">GitHub</a>
+        </div>
+      </div>
+      <div class="post">
+        <svg class="barrier" viewBox="0 0 520 300" role="img" aria-label="A boom barrier that stays down while the test is not red, then lifts">
+          <defs>
+            <pattern id="stripes" width="40" height="20" patternUnits="userSpaceOnUse" patternTransform="skewX(-40)">
+              <rect width="20" height="20" fill="var(--amber)"/><rect x="20" width="20" height="20" fill="var(--amber-ink)"/>
+            </pattern>
+          </defs>
+          <rect x="0" y="294" width="520" height="4" fill="var(--ink)"/>
+          <rect x="34" y="96" width="24" height="198" fill="var(--ink)"/>
+          <rect x="22" y="8" width="48" height="92" rx="6" fill="var(--ink)"/>
+          <circle class="lamp-stop" cx="46" cy="32" r="13" fill="var(--stop)"/>
+          <circle class="lamp-go" cx="46" cy="74" r="13" fill="var(--go)" opacity="0.18"/>
+          <g class="arm">
+            <rect x="46" y="232" width="460" height="16" fill="url(#stripes)" stroke="var(--ink)" stroke-width="2"/>
+            <circle cx="46" cy="240" r="13" fill="var(--ink)"/>
+            <circle cx="46" cy="240" r="4" fill="var(--amber)"/>
+          </g>
+          <rect x="488" y="252" width="6" height="42" fill="var(--ink)"/>
+        </svg>
+        <div class="term" role="img" aria-label="A Claude Code session where quality-gate refuses production code before the test is red, then lets it through">
+          <div class="head"><span>claude code</span><span>packages/domain</span></div>
+<pre><span class="dim">● Write packages/domain/src/due-date.ts</span>
+<span class="no">quality-gate refused this write:</span> packages/domain/src/due-date.ts is core code and the task is at step "red". Prove the test fails: quality-gate task red. Core code stays locked until the test is red.
+
+<span class="dim">● Bash</span> <span class="k">quality-gate task red</span>
+<span class="dim">  FAIL  due date is 30 days after the invoice date</span>
+Red, as expected. Next: Write the MINIMUM production code that makes the failing test pass, nothing more.
+
+<span class="dim">● Bash</span> <span class="k">quality-gate task green</span>
+<span class="ok">Green.</span> Refactor now: this is where the code becomes good (SOLID).</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part alt" id="routine">
+    <div class="wrap">
+      <div class="eyebrow"><b>01</b>The routine</div>
+      <h2>Eight gates. The agent passes each one.</h2>
+      <p class="intro">The agent is the developer; whoever launches it is the client. Before each file the agent writes, a hook checks the current step and refuses the one it skips, with what to do instead.</p>
+      <ol class="road">
+        <li><h3>Look first</h3><p>Validated rules, registered knowledge and existing code come back before any line is written.</p><span class="c">task start "&lt;request&gt;"</span></li>
+        <li><h3>Split into stories</h3><p>For a vague request, the client validates the order, the wording and how each story is checked.</p><span class="c">task plan --story … --accept …</span></li>
+        <li><h3>Agree on the criterion</h3><p>The client confirms the acceptance and gives one concrete example: it becomes the first test.</p><span class="c">task classify --accept …</span></li>
+        <li><h3>A human validates the rule</h3><p>A rule that appears or changes is written in plain words with examples, then validated before any code.</p><span class="c">validate &lt;rule&gt; --by &lt;name&gt;</span></li>
+        <li class="lock"><h3>Red first</h3><p>Core code stays locked until a test fails. A test that passes at once is refused.</p><span class="c">task red</span></li>
+        <li><h3>Green, minimum code</h3><p>Just enough production code to pass. More behaviour needs a new red test.</p><span class="c">task green</span></li>
+        <li><h3>Refactor</h3><p>SOLID, reuse, knowledge in its home, tests a human reads at a glance. The tests stay green.</p></li>
+        <li><h3>Done, with proof</h3><p>Refused while a test fails, while an added line is run by no test, or while a check fails.</p><span class="c">task done --refactored …</span></li>
+      </ol>
+      <div class="guard"><span class="tag">task guard</span><p>For a test that guards code which already works (a race, a lock, a limit), quality-gate plants a bug in the code. The tests must turn red, then the file is put back.</p></div>
+    </div>
+  </section>
+
+  <section class="part" id="checks">
+    <div class="wrap">
+      <div class="ticketrow">
+        <div>
+          <div class="eyebrow"><b>02</b>One command</div>
+          <h2>Inspected at every commit and deploy.</h2>
+          <div class="ratchet">
+            <p>On an existing project, <code>quality-gate init</code> records today's debt once. Every check is then a ratchet: the debt may only shrink, and new code cannot be worse than existing code. Nothing needs fixing on day one.</p>
+            <div class="where">
+              <div><b>Pre-commit</b><span><code>check --fast</code>, a few seconds</span></div>
+              <div><b>Deploy</b><span>first step of the host's build: Vercel, Fly, Render, Cloudflare Pages</span></div>
+              <div><b>CI</b><span>on every push, with your tests</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="ticket">
+          <div class="th"><span><b>quality-gate check</b></span><span>Fails when</span></div>
+          <dl>
+            <div class="row"><dt>rules</dt><dd>a business rule a human validated changed, or a validation commit also touches other files</dd></div>
+            <div class="row"><dt>lint</dt><dd>a new file, function or branch goes over your ESLint limits, or a known one grows</dd></div>
+            <div class="row"><dt>deps</dt><dd>a dependency breaks your layers, purity or cycle rules</dd></div>
+            <div class="row"><dt>dup</dt><dd>a new copy-paste between two files appears</dd></div>
+            <div class="row"><dt>reuse</dt><dd>a function name is defined in a second file, or has the same shape as another one</dd></div>
+            <div class="row"><dt>knowledge</dt><dd>a sign of a registered piece of knowledge (a tax rate, a date format) appears outside its home file</dd></div>
+            <div class="row"><dt>catalog</dt><dd>the list of helpers an AI reads before writing one is stale</dd></div>
+            <div class="row"><dt>tests<small>opt-in</small></dt><dd>a commit changes core code without changing a test or a rule</dd></div>
+            <div class="row"><dt>constants<small>opt-in</small></dt><dd>a new bare constant (a rate, a limit, a regex) appears outside a knowledge home</dd></div>
+            <div class="row"><dt>readable<small>opt-in</small></dt><dd>a new test is longer than 15 lines or named by fewer than 3 words</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part alt" id="proof">
+    <div class="wrap">
+      <div class="eyebrow"><b>03</b>On real projects</div>
+      <h2>What it caught and measured.</h2>
+      <p class="intro">Two products in production run behind quality-gate today: a bookkeeping assistant for small businesses, built with it from the start, and a booking app whose existing code was put behind the gate.</p>
+      <div class="figs">
+        <div class="fig"><div class="n">78.36<small>%</small></div><h3>Mutation score of the bookkeeping domain</h3><p>Stryker plants bugs in the business code; the tests must catch them. Unchanged after every test was rewritten to be readable.</p></div>
+        <div class="fig"><div class="n">17</div><h3>Rules and knowledge entries validated by a human</h3><p>Each one locked by its hash. Changing one fails the gate until it is validated again.</p></div>
+        <div class="fig"><div class="n">1<small>Ar</small></div><h3>The bug a Dafny proof found</h3><p>Above 2<sup>53</sup>, an entry unbalanced by one ariary was accepted. The ledger core is now proven for every input.</p></div>
+        <div class="fig"><div class="n">$0.82</div><h3>A real task, end to end</h3><p>A Claude Code agent took a feature on a copy of the bookkeeping app and followed every gate under the hooks, in 25 turns.</p></div>
+      </div>
+      <div class="debt">
+        <div class="lbl">The booking app's debt, frozen on day one<small>These figures may only go down. New code is held to zero.</small></div>
+        <div><span>915</span><em>lint findings</em></div>
+        <div><span>430</span><em>copy-pastes</em></div>
+        <div><span>1,002</span><em>duplicate functions</em></div>
+        <div><span>227</span><em>bare constants</em></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="live">
+    <div class="wrap">
+      <div class="eyebrow"><b>04</b>Pair programming</div>
+      <h2>Watch the agent. Answer from your screen.</h2>
+      <p class="intro">Each step and each file written reach a follow-up page served by <a href="https://equipe-agents.fly.dev/suivi">equipe-agents</a>, with the diff since the task started. One token serves all your repositories; sessions in the cloud or on your own machine stay apart.</p>
+      <div class="liverow">
+        <div class="feats">
+          <div><h3>Questions come to you</h3><p>A <code>task ask</code> question shows up on your page. With the live view on, the agent cannot answer its own questions.</p></div>
+          <div><h3>Remarks on lines of code</h3><p>Select lines and leave a remark. The agent cannot stop or close the task until it replies.</p></div>
+        </div>
+        <div class="live" aria-label="Example of the live view">
+          <div class="lh"><span>Invoice due date · cloud · main</span><span class="chip wait">waiting for you</span></div>
+          <div class="ev"><time>09:12</time><p>Task started: "each invoice shows its due date"</p></div>
+          <div class="ev ask"><time>09:13</time><p><b>Question:</b> confirm "due 30 days after the invoice date", and give one example.</p></div>
+          <div class="ev"><time>09:15</time><p><span class="chip red">red</span>due date is 30 days after the invoice date</p></div>
+          <div class="ev"><time>09:17</time><p><span class="chip green">green</span>2 files changed, +41 −3</p></div>
+          <div class="note">Example screen. Questions, steps and files come from the agent's hooks as they happen.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part alt" id="docs">
+    <div class="wrap">
+      <div class="eyebrow"><b>05</b>No bus factor</div>
+      <h2>Documentation written as the work goes.</h2>
+      <div class="signs">
+        <div><h3>Journal</h3><p>One page per task: the request, the client's criterion, what was reused, questions, tests, code and refactor.</p><span class="path">docs/journal/</span></div>
+        <div><h3>Map</h3><p>Modules and their imports, validated rules and knowledge homes, regenerated at each task.</p><span class="path">docs/architecture.md</span></div>
+        <div><h3>Decisions</h3><p>A task that adds a module or a dependency cannot close without a record: context, choice, alternatives.</p><span class="path">docs/decisions/</span></div>
+        <div><h3>Review</h3><p>What the day delivered, rules validated, debt before and after, mutation score. Every figure from a file or a commit.</p><span class="path">quality-gate review</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part start" id="start">
+    <div class="wrap">
+      <div class="eyebrow"><b>06</b>New project</div>
+      <h2>Every gate, from the first commit.</h2>
+      <p class="intro">A few questions (name, web app, API, docs language, GitHub repository, live view), then a pnpm monorepo where <code>pnpm verify</code> passes at once.</p>
+      <div class="startrow">
+        <div class="cmd"><span class="p">$</span><span class="t" id="c3">npm create @narisraz my-project</span><button type="button" data-copy="c3">Copy</button></div>
+        <ul>
+          <li><span><b>packages/domain</b>, the only home of the business rules, with Vite + React and NestJS apps when asked for</span></li>
+          <li><span><b>The gate</b> with every check on, mutation testing, pre-commit hook, CI and baselines at zero</span></li>
+          <li><span><b>The harness</b>: Claude Code hooks, <code>CLAUDE.md</code> and <code>AGENTS.md</code> with the routine</span></li>
+          <li><span><b>The docs</b>: architecture map, journal and the first decision record</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="hazard" aria-hidden="true"></div>
+
+<footer>
+  <div class="wrap">
+    <span>MIT license · Node 20 or later</span>
+    <div>
+      <a href="https://github.com/narisraz/quality-gate">GitHub</a>
+      <a href="https://www.npmjs.com/package/@narisraz/quality-gate">npm</a>
+      <a href="docs/">Documentation</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var el = document.getElementById(b.getAttribute('data-copy'));
+    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); };
+    var select = function () { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+    try { navigator.clipboard.writeText(el.textContent).then(done, select); } catch (e) { select(); }
+  });
+});
+</script>
+</body>
+</html>

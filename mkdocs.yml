@@ -1,0 +1,50 @@
+site_name: quality-gate docs
+site_description: Quality gates for AI-written code. Business rules a human validates, TDD enforced by Claude Code hooks, ratchets, a live view.
+site_url: https://narisraz.github.io/quality-gate/docs/
+repo_url: https://github.com/narisraz/quality-gate
+repo_name: narisraz/quality-gate
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: _site/docs
+theme:
+  name: material
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/weather-sunny, name: Light mode }
+  features:
+    - navigation.sections
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+  icon:
+    repo: fontawesome/brands/github
+    logo: material/boom-gate
+extra_css:
+  - assets/checkpoint.css
+nav:
+  - Overview: index.md
+  - Start a new project: new-project.md
+  - Gate:
+      - Checks: checks.md
+      - Business rules: rules.md
+      - Knowledge registry: knowledge.md
+  - Routine:
+      - The routine: routine.md
+      - Claude Code hooks: harness.md
+      - Live view: live.md
+  - Documentation and review: documentation.md
+  - Configuration: configuration.md
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.highlight
+  - pymdownx.superfences
+extra:
+  homepage: https://narisraz.github.io/quality-gate/
+  generator: false
