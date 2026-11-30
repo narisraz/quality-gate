@@ -23,7 +23,7 @@ export function ruleFiles(cfg) {
 }
 
 const sha = (cfg, file) => createHash('sha256').update(readFileSync(join(cfg.root, file))).digest('hex');
-const titles = (cfg, file) => [...readFileSync(join(cfg.root, file), 'utf8').matchAll(/(?:rule|knowledge)\(\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
+export const ruleTitles = (cfg, file) => [...readFileSync(join(cfg.root, file), 'utf8').matchAll(/(?:rule|knowledge)\(\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
 export const readLock = (cfg) => (existsSync(cfg.statePath('rules.lock.json')) ? JSON.parse(readFileSync(cfg.statePath('rules.lock.json'), 'utf8')) : {});
 export const fileSha = sha;
 
@@ -62,7 +62,7 @@ export default function rules(cfg, { quiet } = {}) {
   const changed = [], pending = [], validated = [];
   for (const f of files) {
     const entry = lock[f];
-    const row = { file: f, titles: titles(cfg, f), entry };
+    const row = { file: f, titles: ruleTitles(cfg, f), entry };
     if (!entry) pending.push(row);
     else if (entry.sha256 !== sha(cfg, f)) changed.push(row);
     else validated.push(row);

@@ -97,6 +97,20 @@ To catch added code that no test runs, give a coverage command that writes an lc
 `"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
 Mutation testing on the changed files (Stryker) is the stronger check for code that runs but no test needs.
 
+## Documentation as the work goes, so no one agent is a bus factor
+
+- **Journal**: `task done` writes `docs/journal/<date>-<task>.md` (request, client acceptance, what was reused,
+  questions and answers, tests, code, refactor, decisions), committed with the code.
+- **Map of the code**: `quality-gate map --write` generates `docs/architecture.md` (modules and their imports as a
+  mermaid diagram, validated rules, knowledge and homes, decisions) and the routine in `AGENTS.md`, so any agent or
+  developer follows the same steps. As a check (`map` in `checks`), it fails when either is stale; `task done`
+  refreshes them.
+- **Decisions**: a task that adds a module or a dependency cannot close without a new record from
+  `quality-gate decision "<title>"` (`docs/decisions/NNN-title.md`: context, choice, alternatives, consequences).
+
+`"docs": { "dir": "docs", "lang": "fr" }` writes the headings in French; `"map": { "depth": 4 }` sets how deep a
+folder counts as a module.
+
 ## A harness for coding agents
 
 The routine is not left to memory. Three Claude Code hooks, committed in the project's `.claude/settings.json`:

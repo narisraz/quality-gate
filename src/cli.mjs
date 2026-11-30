@@ -3,14 +3,16 @@
  * quality-gate: one command a project runs before every commit and before every deploy.
  *
  *   quality-gate check [--fast]          run the configured checks (all of them, or the fast set); exit 1 on failure
- *   quality-gate <check> [--shrink|--init]   one check: rules, lint, deps, dup, reuse, knowledge, catalog, tests, constants
+ *   quality-gate <check> [--shrink|--init]   one check: rules, lint, deps, dup, reuse, knowledge, catalog, tests, constants, map
  *   quality-gate init                    adopt on an existing project: record today's debt once (lint, dup, reuse,
  *                                        knowledge) and write the catalog; refused where a baseline exists
  *   quality-gate catalog --write         regenerate catalog.md
  *   quality-gate validate <file…> --by <name>   record a human validation of rule files (commit the lock alone)
  *   quality-gate context "<request>"     what already exists on a subject: rules, knowledge, code
  *   quality-gate task start|classify|ask|answer|red|green|status|done   the senior's routine, TDD, enforced (README)
- *   quality-gate hook session-start|before-edit|after-edit   Claude Code hooks (see README)
+ *   quality-gate map [--write]           the map of the code (docs/architecture.md) and AGENTS.md; fails when stale
+  quality-gate decision "<title>"      a numbered decision record (docs/decisions/) to fill in
+  quality-gate hook session-start|before-edit|after-edit   Claude Code hooks (see README)
  *   quality-gate export [out.json]       rules and knowledge, with their status, for a review screen
  *
  * Configuration: quality.config.json in the project root (see README).
@@ -28,6 +30,7 @@ const CHECKS = {
   catalog: () => import('./checks/catalog.mjs'),
   tests: () => import('./checks/tests.mjs'),
   constants: () => import('./checks/constants.mjs'),
+  map: () => import('./map.mjs'),
 };
 
 const [command = 'help', ...rest] = process.argv.slice(2);
@@ -60,12 +63,13 @@ async function main() {
     validate(cfg, rest.filter((a, k) => a !== '--by' && k !== i + 1), i >= 0 ? rest[i + 1] : undefined);
     return true;
   }
+  if (command === 'decision') return (await import('./docs.mjs')).newDecision(cfg, rest.join(' ').trim());
   if (command === 'task') return (await import('./task.mjs')).default(cfg, rest);
   if (command === 'hook') return (await import('./hooks.mjs')).default(cfg, rest[0]);
   if (command === 'context') return (await import('./context.mjs')).default(cfg, rest.filter((a) => !a.startsWith('--')).join(' '));
   if (command === 'export') return (await import('./checks/export.mjs')).default(cfg, rest[0] ? { out: rest[0] } : {});
   if (CHECKS[command]) return runChecks(cfg, [command], flags);
-  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 16).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
+  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
   return command === 'help';
 }
 

@@ -22,16 +22,16 @@
  * `quality-gate hook before-edit` (Claude Code PreToolUse) enforces it: writing source code needs a started
  * task; writing core code (tests.core) also needs the classification, validated rules and a red test.
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
+import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
+import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
+import map, { moduleGraph } from './map.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain';
-/** Checks the refactor must leave clean before the task closes (those enabled in `checks`). */
-const REFACTOR_CHECKS = ['lint', 'deps', 'dup', 'reuse', 'knowledge', 'constants'];
 const DEFAULT_TEST = '(\\.test\\.[cm]?[jt]sx?$)|(/rules/)|(/test/)';
 
 const taskFile = (cfg) => join(cfg.root, '.quality', 'task.json');
@@ -106,76 +106,6 @@ function flags(args) {
   return out;
 }
 
-const git = (cfg, ...args) => spawnSync('git', args, { cwd: cfg.root, encoding: 'utf8' });
-
-/** Runs the project's tests (tests.command); returns { ok, tail }. */
-function runTests(cfg) {
-  if (!cfg.tests?.command) throw new Error('Set tests.command in quality.config.json (the command that runs the tests).');
-  const r = spawnSync(cfg.tests.command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
-  const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-25).join('\n');
-  return { ok: r.status === 0, tail };
-}
-
-/** What the refactor checks still find (lint limits, dependencies, copies, reuse, knowledge, constants). */
-function refactorProblems(cfg) {
-  const cli = new URL('./cli.mjs', import.meta.url).pathname;
-  return REFACTOR_CHECKS.filter((c) => cfg.checks.includes(c)).flatMap((c) => {
-    const r = spawnSync(process.execPath, [cli, c], { cwd: cfg.root, encoding: 'utf8' });
-    return r.status === 0 ? [] : [(r.stderr.trim() || r.stdout.trim())];
-  });
-}
-
-/** Lines of `file` added since the task started (all lines when the file is new). */
-function addedLines(cfg, base, file) {
-  const total = () => readFileSync(join(cfg.root, file), 'utf8').split('\n').map((_, i) => i + 1);
-  if (!base || git(cfg, 'cat-file', '-e', `${base}:${file}`).status !== 0) return existsSync(join(cfg.root, file)) ? total() : [];
-  const lines = [];
-  for (const m of git(cfg, 'diff', '-U0', base, '--', file).stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
-    const start = Number(m[1]);
-    for (let i = 0; i < Number(m[2] ?? 1); i++) lines.push(start + i);
-  }
-  return lines;
-}
-
-/** Hit counts per file and line from lcov reports. A relative SF path is read from the project root, the
- *  report's folder or its parent (vitest writes paths relative to the package it ran in). */
-function readLcov(cfg, paths) {
-  const hits = {};
-  for (const path of [paths].flat()) {
-    const at = join(cfg.root, path);
-    if (!existsSync(at)) continue;
-    const bases = [cfg.root, dirname(at), dirname(dirname(at))];
-    let file = null;
-    for (const line of readFileSync(at, 'utf8').split('\n')) {
-      if (line.startsWith('SF:')) {
-        const sf = line.slice(3).trim();
-        const full = bases.map((b) => resolve(b, sf)).find((f) => existsSync(f)) ?? resolve(cfg.root, sf);
-        file = relative(cfg.root, full);
-        hits[file] ??= {};
-      } else if (line.startsWith('DA:') && file) {
-        const [n, h] = line.slice(3).split(',');
-        hits[file][Number(n)] = (hits[file][Number(n)] ?? 0) + Number(h);
-      }
-    }
-  }
-  return hits;
-}
-
-/** Added core lines that no test runs: code nobody asked for. */
-function uncoveredLines(cfg, task) {
-  const cov = cfg.tests?.coverage;
-  if (!cov?.command || !cov?.lcov || !task.coreWritten?.length) return [];
-  const r = spawnSync(cov.command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`The coverage command failed:\n${`${r.stdout}${r.stderr}`.trim().split('\n').slice(-15).join('\n')}`);
-  const hits = readLcov(cfg, cov.lcov);
-  const found = [];
-  for (const f of task.coreWritten) {
-    const lines = addedLines(cfg, task.base, f).filter((n) => hits[f]?.[n] === 0);
-    if (lines.length) found.push(`${f}: line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}`);
-  }
-  return found;
-}
-
 export default async function task(cfg, [sub, ...rest]) {
   const current = readTask(cfg);
   if (sub === 'start') {
@@ -184,7 +114,7 @@ export default async function task(cfg, [sub, ...rest]) {
     if (current) throw new Error(`A task is already open: "${current.request}". Close it first: quality-gate task done`);
     await context(cfg, request);
     const head = git(cfg, 'rev-parse', 'HEAD');
-    saveTask(cfg, { request, startedAt: new Date().toISOString(), base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null });
+    saveTask(cfg, { request, startedAt: new Date().toISOString(), base: head.status === 0 ? head.stdout.trim() : null, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg) });
     log(cfg, `start ${JSON.stringify(request)}`);
     console.log(`\nTask started. Next: ${step(cfg).next}`);
     return true;
@@ -258,9 +188,15 @@ export default async function task(cfg, [sub, ...rest]) {
       if (!r.ok) throw new Error(`The tests fail since the refactor:\n${r.tail}`);
       const extra = uncoveredLines(cfg, current);
       if (extra.length) throw new Error(`Production code that no test runs (nobody asked for it): remove it, or write the failing test that asks for it first.\n  ${extra.join('\n  ')}`);
+      if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
       const problems = refactorProblems(cfg);
       if (problems.length) throw new Error(`The refactor is not finished:\n${problems.join('\n')}\nFix it (tests staying green), then close again.`);
     }
+    const newDecisions = decisionFiles(cfg).filter((f) => !(current.decisions ?? []).includes(f));
+    const changes = structureChanges(cfg, current, moduleGraph(cfg).modules.map(([m]) => m));
+    if (changes.length && !newDecisions.length) throw new Error(`This task changes the structure (${changes.join('; ')}). Record why so the next developer knows: quality-gate decision "<title>", fill it in, then close again.`);
+    if (cfg.checks.includes('map')) await map(cfg, { write: true, quiet: true });
+    const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
@@ -274,7 +210,8 @@ export default async function task(cfg, [sub, ...rest]) {
       `  Code:       ${(current.coreWritten ?? []).join(', ') || 'none'}`,
       `  Refactor:   ${refactored || '—'}`,
       ...(current.questions ?? []).map((q) => `  Asked:      ${q.question} → ${q.answer}`),
-      'Then deliver it (commit) before the next small task.',
+      ...(journal ? [`  Journal:    ${journal}`] : []),
+      'Then deliver it (commit, with the journal entry) before the next small task.',
     ].join('\n'));
     return true;
   }

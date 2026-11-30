@@ -164,6 +164,7 @@ function tddProject() {
       sources: ['src'], checks: ['rules'],
       tests: { core: ['src/core'], command: 'node run-tests.mjs', coverage: { command: 'node coverage.mjs', lcov: 'lcov.info' } },
     }),
+    'src/core/index.ts': 'export const version = 1;\n',
     'run-tests.mjs': "import { existsSync, readFileSync } from 'node:fs';\nprocess.exit(existsSync('src/core/add.ts') && readFileSync('src/core/add.ts', 'utf8').includes('add') ? 0 : 1);\n",
     'coverage.mjs': "import { readFileSync, writeFileSync } from 'node:fs';\nconst n = readFileSync('src/core/add.ts', 'utf8').trimEnd().split('\\n').length;\nwriteFileSync('lcov.info', `SF:src/core/add.ts\\n${Array.from({ length: n }, (_, i) => `DA:${i + 1},${i === 1 ? 0 : 1}`).join('\\n')}\\nend_of_record\\n`);\n",
   });
@@ -262,4 +263,37 @@ test('agile: a question to the client holds core code until it is answered', () 
   assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "question"[\s\S]*round the sum/);
   assert.equal(gate(root, 'task', 'answer', '1', 'no, keep it exact').status, 0);
   assert.equal(hookWrite(root, 'src/core/add.ts').status, 0);
+});
+
+test('done writes the journal and the map, and asks for a decision when the structure changes', () => {
+  const root = tddProject();
+  const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, checks: ['rules', 'map'], docs: { lang: 'fr' }, map: { depth: 2 }, tests: { ...cfg.tests, coverage: undefined } }));
+  assert.equal(gate(root, 'map').status, 1, 'no map yet');
+  assert.equal(gate(root, 'map', '--write').status, 0);
+  assert.equal(gate(root, 'map').status, 0);
+  assert.match(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /quality-gate task start/);
+  gate(root, 'task', 'start', 'Additionner deux nombres');
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'rien', '--accept', 'la somme s’affiche');
+  hookWrite(root, 'src/core/add.test.ts');
+  gate(root, 'task', 'red');
+  mkdirSync(join(root, 'src/math'), { recursive: true });
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), "import { version } from './index';\nexport const add = (a: number, b: number) => a + b + version - 1;\n");
+  hookWrite(root, 'src/math/sum.ts');
+  writeFileSync(join(root, 'src/math/sum.ts'), "import { add } from '../core/add';\nexport const sum = (xs: number[]) => xs.reduce(add, 0);\n");
+  gate(root, 'task', 'green');
+  const r = gate(root, 'task', 'done', '--refactored', 'rien');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /changes the structure \(new module src\/math\)/);
+  assert.equal(gate(root, 'decision', 'Un module math séparé').status, 0);
+  const done = gate(root, 'task', 'done', '--refactored', 'rien');
+  assert.equal(done.status, 0, done.stderr);
+  const journal = done.stdout.match(/Journal:\s+(\S+)/)[1];
+  assert.match(readFileSync(join(root, journal), 'utf8'), /Critère d’acceptation \(client\)\*\* : la somme s’affiche[\s\S]*001-un-module-math-separe\.md/);
+  const arch = readFileSync(join(root, 'docs/architecture.md'), 'utf8');
+  assert.match(arch, /src\/math<br\/>1 fichier\b/);
+  assert.match(arch, /m1 --> m0/);
+  assert.match(arch, /Un module math séparé/);
+  assert.equal(gate(root, 'map').status, 0, 'done refreshed the map');
 });

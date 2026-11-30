@@ -9,31 +9,12 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
+import { routine } from './routine.mjs';
 import { beforeWrite, step } from './task.mjs';
-
-const ROUTINE = (cfg) => `This project uses quality-gate and works the agile way: you are the developer, the person who
-launched you is the client. Talk to them: ask when the need or its acceptance is unclear, show them each
-small piece when it is done. A question for them: \`npx quality-gate task ask "<question>"\`, ask it, then record
-their answer with \`npx quality-gate task answer <n> "<answer>"\`. Fast, reliable delivery in small tasks. Work like a senior developer, in this order:
-
-1. Start the task: \`npx quality-gate task start "<the request in a few words>"\`. It lists what exists
-   (validated rules, declared knowledge, existing code). Reuse it.
-2. Classify it: \`npx quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"\`.
-   A rule that changes or appears is written first and validated by the human BEFORE any code.
-3. TDD, one small step at a time: write a failing test, prove it with \`npx quality-gate task red\`, write the
-   MINIMUM production code that makes it pass, then \`npx quality-gate task green\`. More behaviour = a new
-   failing test first. Never write production code that no test asks for: closing the task refuses added
-   lines that no test runs${cfg.tests?.core?.length ? ` (core code: ${cfg.tests.core.join(', ')})` : ''}.
-4. Refactor while green: bring duplicated knowledge to its home (${cfg.knowledge}/), import instead of copying.
-   Product constants (rates, limits, formats) live in the home of a knowledge entry.
-After each file you write, the fast checks run and tell you at once if you duplicated something.
-Never raise a baseline to make a check pass: fix the code. Close the task with
-\`npx quality-gate task done --refactored "<what you changed>"\`, show the client its summary, then commit.
-These steps are enforced: a write that skips one is refused with what to do instead.`;
 
 export default async function hook(cfg, which) {
   if (which === 'session-start') {
-    console.log(`${ROUTINE(cfg)}\n\nCurrent task step: ${step(cfg).name}. ${step(cfg).next}`);
+    console.log(`${routine(cfg)}\n\nCurrent task step: ${step(cfg).name}. ${step(cfg).next}`);
     return true;
   }
   if (which === 'before-edit') {

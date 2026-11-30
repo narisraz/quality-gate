@@ -4,11 +4,9 @@
  * validated rules, by words of the request (accents and case ignored, word starts matched: "facture" finds
  * "factures", "facturer").
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { declarations } from './code-index.mjs';
 import { loadKnowledge } from './checks/knowledge.mjs';
-import { readLock, ruleFiles } from './checks/rules.mjs';
+import { readLock, ruleFiles, ruleTitles } from './checks/rules.mjs';
 
 const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** "ajouterJours" → "ajouter jours"; "date-du-jour.ts" → "date du jour ts" */
@@ -32,10 +30,7 @@ export default async function context(cfg, request, { limit = 12 } = {}) {
   const top = (rows) => rows.filter((r) => r.score > 0).sort((a, b) => rank(b) - rank(a)).slice(0, limit);
 
   const lock = readLock(cfg);
-  const rules = top(ruleFiles(cfg).flatMap((file) => {
-    const text = readFileSync(join(cfg.root, file), 'utf8');
-    return [...text.matchAll(/(?:rule|knowledge)\(\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => ({ file, title: m[1], score: score(`${m[1]} ${file}`) * 2 }));
-  }));
+  const rules = top(ruleFiles(cfg).flatMap((file) => ruleTitles(cfg, file).map((title) => ({ file, title, score: score(`${title} ${file}`) * 2 }))));
   const knowledge = top((await loadKnowledge(cfg)).map((k) => ({ ...k, score: score(`${k.title} ${k.why} ${k.home.join(' ')}`) * 2 })));
   const helpers = top(declarations(cfg)
     .filter((d) => d.exported && (d.kind === 'function' || d.kind === 'value' || d.kind === 'type'))
