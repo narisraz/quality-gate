@@ -91,7 +91,10 @@ export async function sendWrite(cfg, task, rel) {
 export async function catchUp(cfg, task) {
   // A task started before this check has no record of what was seen: take the folder as it is now as seen.
   if (!task.shas) { task.shas = Object.fromEntries(changedFiles(cfg, task.base).map((f) => [f.file, contentSha(cfg, f.file)])); saveTask(cfg, task); return { refusals: [], checks: [] }; }
-  const unseen = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => !f.startsWith('.quality/') && contentSha(cfg, f) !== task.shas?.[f]);
+  const changed = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
+  // Code the task already wrote but whose content was never recorded (a task from before this check): taken as seen.
+  for (const f of changed) if (!(f in task.shas) && task.coreWritten?.includes(f)) task.shas[f] = contentSha(cfg, f);
+  const unseen = changed.filter((f) => contentSha(cfg, f) !== task.shas[f]);
   const refusals = [];
   for (const f of unseen) {
     const refused = isSource(cfg, f) ? beforeWrite(cfg, join(cfg.root, f)) : null;
