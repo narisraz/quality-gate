@@ -23,7 +23,7 @@ export const DEFAULTS = {
   /** dependency-cruiser: config file and the paths it cruises (check skipped when the file is missing). */
   deps: { config: '.dependency-cruiser.cjs', paths: null },
   /** `tests` check: core paths whose changes need a test change; what counts as a test. The task workflow
-   *  also uses `command` (runs the tests, for task red/green/done) and `coverage: { command, lcov }`
+   *  also uses `command` (runs the tests, for task red/green/done) and `coverage: { command, lcov }` (lcov: one report path or several)
    *  (writes an lcov report, so task done refuses added core lines that no test runs). */
   tests: { core: [], pattern: '(\\.test\\.[cm]?[jt]sx?$)|(/rules/)|(/test/)' },
   /** `constants` check: folders where product knowledge lives (default: every source folder). */

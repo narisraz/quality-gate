@@ -24,7 +24,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -137,13 +137,26 @@ function addedLines(cfg, base, file) {
   return lines;
 }
 
-/** Hit counts per file and line from an lcov report. */
-function readLcov(cfg, path) {
+/** Hit counts per file and line from lcov reports. A relative SF path is read from the project root, the
+ *  report's folder or its parent (vitest writes paths relative to the package it ran in). */
+function readLcov(cfg, paths) {
   const hits = {};
-  let file = null;
-  for (const line of readFileSync(join(cfg.root, path), 'utf8').split('\n')) {
-    if (line.startsWith('SF:')) { file = relative(cfg.root, resolve(cfg.root, line.slice(3).trim())); hits[file] ??= {}; }
-    else if (line.startsWith('DA:') && file) { const [n, h] = line.slice(3).split(','); hits[file][Number(n)] = (hits[file][Number(n)] ?? 0) + Number(h); }
+  for (const path of [paths].flat()) {
+    const at = join(cfg.root, path);
+    if (!existsSync(at)) continue;
+    const bases = [cfg.root, dirname(at), dirname(dirname(at))];
+    let file = null;
+    for (const line of readFileSync(at, 'utf8').split('\n')) {
+      if (line.startsWith('SF:')) {
+        const sf = line.slice(3).trim();
+        const full = bases.map((b) => resolve(b, sf)).find((f) => existsSync(f)) ?? resolve(cfg.root, sf);
+        file = relative(cfg.root, full);
+        hits[file] ??= {};
+      } else if (line.startsWith('DA:') && file) {
+        const [n, h] = line.slice(3).split(',');
+        hits[file][Number(n)] = (hits[file][Number(n)] ?? 0) + Number(h);
+      }
+    }
   }
   return hits;
 }
