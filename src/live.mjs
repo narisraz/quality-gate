@@ -16,6 +16,8 @@ import { git } from './tdd.mjs';
 
 const TIMEOUT_MS = 1500;
 const MAX_LINES = 400;
+/** The whole file for the side-by-side view (every line as context). */
+export const FULL = { context: 100_000, max: 4000 };
 const MAX_FILES = 200;
 
 export function liveOf(cfg) {
@@ -96,24 +98,25 @@ export function changedFiles(cfg, base) {
 }
 
 /** The diff of one file since the task started: added, removed and context lines (capped: a live view, not a diff tool). */
-export function fileDiff(cfg, base, file) {
+export function fileDiff(cfg, base, file, { context = 3, max = MAX_LINES } = {}) {
   const path = join(cfg.root, file);
   const tracked = base && git(cfg, 'cat-file', '-e', `${base}:${file}`).status === 0;
   if (!tracked) {
     if (!existsSync(path)) return [];
-    return readFileSync(path, 'utf8').replace(/\n$/, '').split('\n').slice(0, MAX_LINES).map((text, i) => ({ t: '+', n: i + 1, text }));
+    return readFileSync(path, 'utf8').replace(/\n$/, '').split('\n').slice(0, max).map((text, i) => ({ t: '+', n: i + 1, text }));
   }
   const lines = [];
   let oldN = 0;
   let newN = 0;
-  for (const l of git(cfg, 'diff', '-U3', '--no-color', base, '--', file).stdout.split('\n')) {
+  for (const l of git(cfg, 'diff', `-U${context}`, '--no-color', base, '--', file).stdout.split('\n')) {
     const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
     if (h) { if (lines.length) lines.push({ t: '…' }); oldN = Number(h[1]); newN = Number(h[2]); continue; }
     if (!oldN && !newN) continue;
     if (l.startsWith('+')) lines.push({ t: '+', n: newN++, text: l.slice(1) });
     else if (l.startsWith('-')) lines.push({ t: '-', n: oldN++, text: l.slice(1) });
-    else if (l.startsWith(' ')) { lines.push({ t: ' ', n: newN++, text: l.slice(1) }); oldN++; }
-    if (lines.length >= MAX_LINES) break;
+    else if (l.startsWith(' ')) lines.push({ t: ' ', n: newN++, o: oldN++, text: l.slice(1) });
+    if (lines.length >= max) break;
   }
+  if (!lines.length && context > 3 && existsSync(path)) return readFileSync(path, 'utf8').replace(/\n$/, '').split('\n').slice(0, max).map((text, i) => ({ t: ' ', n: i + 1, o: i + 1, text }));
   return lines;
 }

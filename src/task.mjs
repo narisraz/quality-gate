@@ -35,7 +35,7 @@ import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph } from './map.mjs';
-import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, liveOf } from './live.mjs';
+import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, FULL, liveOf } from './live.mjs';
 import context from './context.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 
@@ -80,7 +80,7 @@ const contentSha = (cfg, f) => (existsSync(join(cfg.root, f)) ? createHash('sha2
 export async function sendWrite(cfg, task, rel) {
   task.shas = { ...(task.shas ?? {}), [rel]: contentSha(cfg, rel) };
   saveTask(cfg, task);
-  await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), files: changedFiles(cfg, task.base), data: { test: isTestFile(cfg, rel) } });
+  await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), full: fileDiff(cfg, task.base, rel, FULL), files: changedFiles(cfg, task.base), data: { test: isTestFile(cfg, rel) } });
 }
 
 /**
