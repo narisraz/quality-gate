@@ -1,8 +1,9 @@
 name: Publish
-# Push a tag v<version> (matching package.json) to publish that version on npm.
+# Every push to main publishes package.json's version on npm when that version is not there yet:
+# bump the version to release.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 permissions:
   contents: read
   id-token: write # npm provenance: the package links back to this exact commit and workflow
@@ -16,9 +17,13 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - run: pnpm install --frozen-lockfile
-      - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
-      - run: pnpm build && pnpm test
-      - run: npm publish --provenance --access public
+      - id: version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "@narisraz/quality-gate@$v" version >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.version.outputs.new == 'true'
+        run: pnpm install --frozen-lockfile && pnpm build && pnpm test
+      - if: steps.version.outputs.new == 'true'
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
