@@ -297,3 +297,16 @@ test('done writes the journal and the map, and asks for a decision when the stru
   assert.match(arch, /Un module math séparé/);
   assert.equal(gate(root, 'map').status, 0, 'done refreshed the map');
 });
+
+test('a red that only means the tests cannot run is refused', () => {
+  const root = tddProject();
+  const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, tests: { ...cfg.tests, ready: 'node -e "process.exit(3)"' } }));
+  gate(root, 'task', 'start', 'add');
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  const r = gate(root, 'task', 'red');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /cannot run here/);
+  assert.match(hookWrite(root, 'src/core/add.ts').stderr, /step "red"/);
+});

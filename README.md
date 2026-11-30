@@ -95,6 +95,8 @@ asked for by a failing test. A test that passes at once is refused as red: the b
 
 To catch added code that no test runs, give a coverage command that writes an lcov report:
 `"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
+When the tests need something to run (a local database), add `"ready": "pnpm db:local"`: if it fails, red and green
+are refused instead of reading a missing database as a failing test.
 Mutation testing on the changed files (Stryker) is the stronger check for code that runs but no test needs.
 
 ## Documentation as the work goes, so no one agent is a bus factor

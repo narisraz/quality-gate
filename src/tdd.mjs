@@ -14,6 +14,11 @@ export const git = (cfg, ...args) => spawnSync('git', args, { cwd: cfg.root, enc
 /** Runs the project's tests (tests.command); returns { ok, tail }. */
 export function runTests(cfg) {
   if (!cfg.tests?.command) throw new Error('Set tests.command in quality.config.json (the command that runs the tests).');
+  if (cfg.tests.ready) {
+    // A red that comes from a missing database is not a red: make sure the tests can run first.
+    const ready = spawnSync(cfg.tests.ready, { cwd: cfg.root, shell: true, encoding: 'utf8' });
+    if (ready.status !== 0) throw new Error(`The tests cannot run here (tests.ready failed), so red or green would mean nothing:\n${`${ready.stdout}${ready.stderr}`.trim().split('\n').slice(-10).join('\n')}`);
+  }
   const r = spawnSync(cfg.tests.command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
   const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-25).join('\n');
   return { ok: r.status === 0, tail };
