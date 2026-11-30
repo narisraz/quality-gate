@@ -20,13 +20,13 @@ const LABELS = {
     title: 'Review', since: 'since', tasks: 'Delivered tasks', noTask: 'No task delivered in the journal.', acceptance: 'acceptance',
     questions: 'questions to the client', rules: 'Rules validated', waiting: 'rules waiting for validation', decisions: 'Decisions',
     work: 'Work', commits: 'commits', files: 'files changed', testFiles: 'test files', debt: 'Known debt (can only shrink)',
-    mutation: 'Mutation score now', none: 'None.', by: 'by',
+    mutation: 'Mutation score now', none: 'None.', by: 'by', dropped: 'Requests dropped by the client',
   },
   fr: {
     title: 'Bilan', since: 'depuis le', tasks: 'Tâches livrées', noTask: 'Aucune tâche livrée dans le journal.', acceptance: 'critère',
     questions: 'questions au client', rules: 'Règles validées', waiting: 'règles en attente de validation', decisions: 'Décisions',
     work: 'Travail', commits: 'commits', files: 'fichiers modifiés', testFiles: 'fichiers de test', debt: 'Dette connue (ne peut que baisser)',
-    mutation: 'Score de mutation actuel', none: 'Aucune.', by: 'par',
+    mutation: 'Score de mutation actuel', none: 'Aucune.', by: 'par', dropped: 'Demandes abandonnées par le client',
   },
 };
 
@@ -57,6 +57,7 @@ function journalEntry(text, file) {
     date: field(/^_(\d{4}-\d{2}-\d{2})_$/m) ?? file.match(/(\d{4}-\d{2}-\d{2})/)?.[1],
     acceptance: field(/^\*\*(?:Acceptance \(client\)|Critère d’acceptation \(client\))\*\*\s?: (.+)$/m),
     kind: field(/^\*\*(?:Kind|Type)\*\*\s?: (.+)$/m),
+    cancelled: field(/^\*\*(?:Cancelled by the client|Abandonnée par le client)\*\*\s?: (.+)$/m) ?? null,
     questions: section('(?:Questions to the client|Questions au client)'),
     tests: section('Tests'),
     code: section('Code'),
@@ -124,9 +125,11 @@ export function reviewData(cfg, since = today()) {
 export function reviewMarkdown(cfg, d) {
   const t = LABELS[cfg.docs?.lang] ?? LABELS.en;
   const out = [`# ${t.title} ${t.since} ${d.since}`, ''];
-  out.push(`## ${t.tasks} (${d.tasks.length})`, '');
-  if (!d.tasks.length) out.push(t.noTask);
-  for (const k of d.tasks) out.push(`- **${k.title}**${k.acceptance ? ` (${t.acceptance} : ${k.acceptance})` : ''}${k.questions.length ? `, ${k.questions.length} ${t.questions}` : ''}`);
+  const delivered = d.tasks.filter((k) => !k.cancelled), dropped = d.tasks.filter((k) => k.cancelled);
+  out.push(`## ${t.tasks} (${delivered.length})`, '');
+  if (!delivered.length) out.push(t.noTask);
+  for (const k of delivered) out.push(`- **${k.title}**${k.acceptance ? ` (${t.acceptance} : ${k.acceptance})` : ''}${k.questions.length ? `, ${k.questions.length} ${t.questions}` : ''}`);
+  if (dropped.length) out.push('', `## ${t.dropped} (${dropped.length})`, '', ...dropped.map((k) => `- **${k.title}** : ${k.cancelled}`));
   out.push('', `## ${t.rules} (${d.rulesValidated.length})`, '');
   if (!d.rulesValidated.length) out.push(t.none);
   for (const r of d.rulesValidated) out.push(`- ${r.titles[0] ?? r.file} (${t.by} ${r.by})`);

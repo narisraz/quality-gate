@@ -19,7 +19,7 @@ description: Bilan de la journée (ou depuis une date) pour le client, en prése
 2. N'utiliser que ces données : ne jamais estimer ni inventer un chiffre. Une partie vide se dit telle quelle (« aucune décision aujourd'hui »).
 3. Faire une présentation courte, une idée par diapo :
    - le projet et la période ;
-   - une diapo par tâche livrée : la demande, le critère du client, les questions posées et ses réponses, les tests écrits ;
+   - une diapo par tâche livrée : la demande, le critère du client, les questions posées et ses réponses, les tests écrits (une tâche avec \`cancelled\` est une demande abandonnée : la citer avec sa raison, pas comme livrée) ;
    - les règles métier validées, et celles qui attendent sa validation ;
    - les décisions prises ;
    - la qualité : la dette connue avant → après, le score de mutation ;
@@ -41,7 +41,7 @@ description: The review of the day (or since a date) for the client, as a presen
 2. Use only that data: never estimate or invent a figure. An empty part is said as it is ("no decision today").
 3. Make a short presentation, one idea per slide:
    - the project and the period;
-   - one slide per delivered task: the request, the client's criterion, the questions asked and their answers, the tests written;
+   - one slide per delivered task: the request, the client's criterion, the questions asked and their answers, the tests written (a task with \`cancelled\` was dropped: name it with its reason, not as delivered);
    - the business rules validated, and those waiting for the client;
    - the decisions taken;
    - quality: known debt before → after, the mutation score;

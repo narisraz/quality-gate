@@ -19,7 +19,7 @@ const LABELS = {
     validatedBy: 'validated by', notValidated: 'not validated yet', knowledge: 'Knowledge', entry: 'Entry', home: 'Home',
     decisions: 'Decisions', none: 'None yet.', sep: ': ',
     request: 'Request', acceptance: 'Acceptance (client)', kind: 'Kind', reused: 'Reused', questions: 'Questions to the client',
-    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions', remarks: 'Remarks of the client on the code',
+    tests: 'Tests', code: 'Code', refactor: 'Refactor', decisionsMade: 'Decisions', remarks: 'Remarks of the client on the code', cancelled: 'Cancelled by the client',
     context: 'Context', choice: 'Choice', alternatives: 'Alternatives set aside', consequences: 'Consequences',
   },
   fr: {
@@ -28,7 +28,7 @@ const LABELS = {
     validatedBy: 'validée par', notValidated: 'pas encore validée', knowledge: 'Savoirs', entry: 'Savoir', home: 'Maison',
     decisions: 'Décisions', none: 'Aucune pour l’instant.', sep: ' : ',
     request: 'Demande', acceptance: 'Critère d’acceptation (client)', kind: 'Type', reused: 'Réutilisé', questions: 'Questions au client',
-    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions', remarks: 'Remarques du client sur le code',
+    tests: 'Tests', code: 'Code', refactor: 'Remaniement', decisionsMade: 'Décisions', remarks: 'Remarques du client sur le code', cancelled: 'Abandonnée par le client',
     context: 'Contexte', choice: 'Choix', alternatives: 'Alternatives écartées', consequences: 'Conséquences',
   },
 };
@@ -76,7 +76,7 @@ export function structureChanges(cfg, task, modulesNow) {
 }
 
 /** The journal entry of a closed task. */
-export function writeJournal(cfg, task, refactored, newDecisions) {
+export function writeJournal(cfg, task, refactored, newDecisions, cancelled = null) {
   const t = label(cfg);
   const day = new Date().toISOString().slice(0, 10);
   const dir = join(cfg.root, cfg.docs.dir, 'journal');
@@ -86,6 +86,7 @@ export function writeJournal(cfg, task, refactored, newDecisions) {
   const list = (xs) => (xs?.length ? xs.map((x) => `- ${x}`) : ['-']);
   writeFileSync(file, [
     `# ${task.request}`, '', `_${day}_`, '',
+    ...(cancelled ? [`**${t.cancelled}**${t.sep}${cancelled}`, ''] : []),
     `**${t.acceptance}**${t.sep}${task.accept ?? '-'}`, '',
     `**${t.kind}**${t.sep}${task.kind ?? '-'}`, '',
     `**${t.reused}**${t.sep}${task.existing ?? '-'}`, '',

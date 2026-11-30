@@ -386,6 +386,9 @@ test('live: steps and written lines reach the client, and only the client answer
     assert.equal((await run(root, ['task', 'reply', '1', 'the version after the release'])).status, 0);
     assert.deepEqual(events.at(-1), { ...events.at(-1), type: 'remark-reply', text: 'the version after the release', data: { n: 1 } });
     assert.equal((await run(root, ['hook', 'stop'], '{}')).stdout.trim(), '', 'replied: the model may stop');
+    assert.equal((await run(root, ['task', 'cancel', 'not needed after all'])).status, 0);
+    assert.equal(events.at(-1).type, 'cancel', 'the live view shows the request dropped, not delivered');
+    assert.equal(events.at(-1).text, 'not needed after all');
   } finally {
     server.close();
   }
@@ -439,7 +442,10 @@ test('review: what the period delivered, from the journal, the lock, the decisio
   assert.equal(d.commits.length, 1);
   assert.equal(d.work.testFiles, 1);
   assert.deepEqual(d.debt, [{ name: 'baseline.json', before: 2, now: 1 }]);
+  writeFileSync(join(root, 'docs/journal/2026-11-30-feries.md'), '# Jours fériés\n\n_2026-11-30_\n\n**Abandonnée par le client** : on garde les jours fériés\n');
   const md = gate(root, 'review', '--since', '2026-11-30', '--write').stdout;
+  assert.match(md, /Tâches livrées \(1\)/);
+  assert.match(md, /Demandes abandonnées par le client \(1\)\n\n- \*\*Jours fériés\*\* : on garde les jours fériés/);
   assert.match(md, /# Bilan depuis le 2026-11-30/);
   assert.match(md, /baseline\.json : 2 → 1/);
   assert.ok(existsSync(join(root, 'docs/reviews/2026-11-30.md')));

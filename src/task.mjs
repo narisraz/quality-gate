@@ -17,6 +17,8 @@
  *                                           close: refused while tests fail, while an added core line is run by
  *                                           no test (tests.coverage), or while the refactor checks fail
  *
+ *   quality-gate task cancel "<why>"        the client dropped the request: closes it with no code (its questions and the
+ *                                           reason go in the journal)
  *   quality-gate task reply <n> "<answer>"  answers the client's remark #n on lines of the code (live view); the hooks
  *                                           hand each new remark to the agent and keep it from stopping, and done
  *                                           waits, until every remark has its reply
@@ -225,6 +227,17 @@ export default async function task(cfg, [sub, ...rest]) {
     console.log(`Answer recorded. Next: ${step(cfg, current).next}`);
     return true;
   }
+  if (sub === 'cancel') {
+    const why = rest.join(' ').trim();
+    if (!why) throw new Error('Usage: quality-gate task cancel "<why: the client\'s words>"');
+    if (current.coreWritten?.length || current.testsWritten?.length) throw new Error(`This task already wrote ${[...(current.testsWritten ?? []), ...(current.coreWritten ?? [])].join(', ')}: undo those changes first (git checkout -- <files>), then cancel.`);
+    const journal = cfg.docs.journal ? writeJournal(cfg, current, null, [], why) : null;
+    rmSync(taskFile(cfg));
+    await emit(cfg, current, { type: 'cancel', text: why, data: { journal } });
+    log(cfg, `cancel ${JSON.stringify(current.request)} ${JSON.stringify(why)}`);
+    console.log(`Task cancelled: ${current.request} (${why}).${journal ? ` Journal: ${journal} (commit it: the decision is worth keeping).` : ''}`);
+    return true;
+  }
   if (sub === 'reply') {
     await syncRemarks(cfg, current);
     const r = (current.remarks ?? []).find((x) => x.n === Number(rest[0]));
@@ -307,5 +320,5 @@ export default async function task(cfg, [sub, ...rest]) {
     ].join('\n'));
     return true;
   }
-  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | red | green | status | done');
+  throw new Error('Usage: quality-gate task start "<request>" | classify <kind> --existing "<…>" | ask "<question>" | answer <n> "<answer>" | wait [minutes] | reply <n> "<answer>" | cancel "<why>" | red | green | status | done');
 }
