@@ -1,11 +1,14 @@
-/** Runs a CLI that ships with a package, resolved from the project first, then from the gate itself. */
+/** Runs a CLI that ships with a package, resolved from the project or from the gate itself. */
 import { execFileSync } from 'node:child_process';
 import { existsSync, openSync, readFileSync, readSync, closeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
+const OWN = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).dependencies ?? {};
+
+/** A tool the gate ships with (jscpd…) is the gate's own version, whatever the project installed; a peer (eslint…) is the project's. */
 export function binOf(pkg, bin, root) {
-  for (const base of [join(root, 'package.json'), import.meta.url]) {
+  for (const base of pkg in OWN ? [import.meta.url, join(root, 'package.json')] : [join(root, 'package.json'), import.meta.url]) {
     // Packages with an "exports" map may hide their package.json from require.resolve: look for it directly.
     for (const dir of createRequire(base).resolve.paths(pkg) ?? []) {
       const manifest = join(dir, pkg, 'package.json');
