@@ -852,3 +852,13 @@ test('the lint baseline follows a renamed file and a file split in the same comm
   const untouched = { renames: new Map(), left: new Set(), added: new Set(['parts/g.ts']) };
   assert.deepEqual(followMoves(baseline, found, untouched), baseline, 'a file still in place keeps its own entries');
 });
+
+test('known clones follow a renamed file and a file split in the same commit, with the same count', async () => {
+  const { followMoves } = await import(new URL('../src/checks/dup.mjs', import.meta.url).href);
+  const known = { 'a.ts <> z.ts': 2, 'b.ts <> z.ts': 1, 'c.ts <> d.ts': 1 };
+  const found = new Map([['moved/a.ts <> z.ts', 2], ['parts/b1.ts <> z.ts', 1], ['c.ts <> d.ts', 1]]);
+  const changes = { renames: new Map([['a.ts', 'moved/a.ts']]), left: new Set(['moved/a.ts', 'b.ts']), added: new Set(['moved/a.ts', 'parts/b1.ts']) };
+  assert.deepEqual(followMoves(known, found, changes), { 'moved/a.ts <> z.ts': 2, 'parts/b1.ts <> z.ts': 1, 'c.ts <> d.ts': 1 });
+  const untouched = { renames: new Map(), left: new Set(), added: new Set(['parts/b1.ts']) };
+  assert.deepEqual(followMoves(known, found, untouched), known, 'a file still in place keeps its own pairs');
+});
