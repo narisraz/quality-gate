@@ -883,6 +883,21 @@ test('known clones follow a renamed file and a file split in the same commit, wi
   assert.deepEqual(followMoves(known, found, untouched), known, 'a file still in place keeps its own pairs');
 });
 
+test('known debt follows a part extracted from a file that stays (modified, its part in a new file)', async () => {
+  const lint = await import(new URL('../src/checks/lint.mjs', import.meta.url).href);
+  const dup = await import(new URL('../src/checks/dup.mjs', import.meta.url).href);
+  const { followSplits } = await import(new URL('../src/ratchet.mjs', import.meta.url).href);
+  const changes = { renames: new Map(), left: new Set(['service.ts']), added: new Set(['infra/read.ts']) };
+  const baseline = { 'service.ts::max-lines-per-function::read': 120, 'service.ts::complexity::write': 20 };
+  const found = new Map([['infra/read.ts::max-lines-per-function::read', {}], ['service.ts::complexity::write', {}]]);
+  assert.deepEqual(lint.followMoves(baseline, found, changes), { 'infra/read.ts::max-lines-per-function::read': 120, 'service.ts::complexity::write': 20 });
+  const fixed = new Map([['service.ts::complexity::write', {}], ['infra/other.ts::max-lines-per-function::other', {}]]);
+  assert.deepEqual(lint.followMoves(baseline, fixed, changes), baseline, 'a fixed item is not carried to an unrelated new one');
+  assert.deepEqual(dup.followMoves({ 'service.ts <> z.ts': 1 }, new Map([['infra/read.ts <> z.ts', 1]]), changes), { 'infra/read.ts <> z.ts': 1 });
+  const known = followSplits(new Set(['name iso @ service.ts']), new Map([['name iso @ infra/read.ts', '']]), changes);
+  assert.deepEqual([...known], ['name iso @ infra/read.ts']);
+});
+
 const branchy = (n) => `export function route(x: number) {\n${Array.from({ length: n }, (_, i) => `  if (x === ${i}) return ${i};`).join('\n')}\n  return -1;\n}\n`;
 
 test('lint with oxlint: today\'s complexity is recorded under the same keys as ESLint, and it may only shrink', () => {
