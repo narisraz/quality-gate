@@ -913,3 +913,48 @@ test('patterns: a structural rule of the project (ast-grep) fails where the code
   assert.equal(r.status, 1);
   assert.match(r.stderr, /src\/forged\.ts:2 Only verify may produce a Checked\./);
 });
+
+const priced = (name, extra = '') => `export function ${name}(items: { price: number; qty: number; vat: number }[]) {
+  let total = 0;
+  for (const item of items) {
+    if (item.qty <= 0) continue;
+    const net = item.price * item.qty;
+    const tax = Math.round(net * item.vat) / 100;
+    total += net + tax;${extra}
+  }
+  return total;
+}
+`;
+
+test('dup: a copied block and a copy changed a little both fail, unless known', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['dup'] }), 'src/a.ts': priced('totalOf') });
+  assert.equal(gate(root, 'dup', '--init').status, 0);
+  writeFileSync(join(root, 'src/b.ts'), priced('totalOf'));
+  const copied = gate(root, 'dup');
+  assert.equal(copied.status, 1);
+  assert.match(copied.stderr, /new copy: src\/a\.ts:\d+ = src\/b\.ts:\d+/);
+  writeFileSync(join(root, 'src/b.ts'), priced('sumOf', '\n    if (total > 1000) break;'));
+  const similar = gate(root, 'dup');
+  assert.equal(similar.status, 1);
+  assert.match(similar.stderr, /new similar copy: src\/a\.ts:\d+ ~ src\/b\.ts:\d+/);
+});
+
+const service = (cls, method, v) => `export class ${cls} {
+  lister() { return []; }
+  ${method}(${v}: { price: number; qty: number }[]) {
+    let total = 0;
+    for (const line of ${v}) if (line.qty > 0) total += Math.round(line.price * line.qty * 1.2);
+    return total;
+  }
+}
+`;
+
+test('reuse: a class method copied into another class under another name fails; the same method name in two classes does not', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['reuse'] }), 'src/orders.ts': service('Orders', 'totalWithVat', 'lines') });
+  writeFileSync(join(root, 'src/carts.ts'), 'export class Carts {\n  lister() { return [1]; }\n}\n');
+  assert.equal(gate(root, 'reuse').status, 0, 'two services that both list things are fine');
+  writeFileSync(join(root, 'src/invoices.ts'), service('Invoices', 'amountDue', 'items'));
+  const r = gate(root, 'reuse');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /same code under 2 names: Orders\.totalWithVat \(src\/orders\.ts:3\), Invoices\.amountDue \(src\/invoices\.ts:3\)|same code under 2 names: Invoices\.amountDue \(src\/invoices\.ts:3\), Orders\.totalWithVat \(src\/orders\.ts:3\)/);
+});

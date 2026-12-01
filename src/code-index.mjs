@@ -87,7 +87,7 @@ function firstDocLine(node, sf) {
   return doc?.replace(/^\/\*\*|\*\/$/g, '').split('\n').map((l) => l.replace(/^\s*\*\s?/, '').trim()).find(Boolean) ?? '';
 }
 
-/** One entry per top-level declaration: { file, line, name, kind: 'function'|'value'|'type'|'class', exported, shape?, doc } */
+/** One entry per top-level declaration, and per method of a class (name `Class.method`): { file, line, name, kind: 'function'|'value'|'type'|'class'|'method', exported, shape?, doc } */
 export function declarations(cfg, files = sourceFiles(cfg)) {
   return [...indexed(cfg, 'declarations', files, (file, text) => fileDeclarations(cfg.root, file, text)).values()].flat();
 }
@@ -148,7 +148,12 @@ function fileDeclarations(root, file, text) {
         if (isFunctionValue(d.initializer)) add(st, d.name.text, 'function', d.initializer);
         else add(st, d.name.text, 'value');
       }
-    } else if (ts.isClassDeclaration(st) && st.name) add(st, st.name.text, 'class');
+    } else if (ts.isClassDeclaration(st) && st.name) {
+      add(st, st.name.text, 'class');
+      // Methods count for the shape: a method copied into another class is the same code. Not for the name: two
+      // services may both have `list`.
+      for (const m of st.members) if (ts.isMethodDeclaration(m) && m.body && ts.isIdentifier(m.name)) add(m, `${st.name.text}.${m.name.text}`, 'method', m);
+    }
     else if ((ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st))) add(st, st.name.text, 'type');
   }
   return all;

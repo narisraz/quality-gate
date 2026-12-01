@@ -1,11 +1,14 @@
 /**
- * Copy-paste detection (jscpd, with the project's .jscpd.json if any) and a ratchet: known clones
- * (known-clones.json, per pair of files) may stay or be removed, a new one fails.
+ * Copy-paste detection (jscpd 5, written in Rust, with the project's .jscpd.json if any) and a ratchet: known clones
+ * (known-clones.json, per pair of files) may stay or be removed, a new one fails. Two kinds count: exact copies
+ * (the same tokens), and similar copies (`--similarity`: two functions whose syntax trees are mostly the same once
+ * local names and literals are blanked out, i.e. a copy changed a little). Constructors are left out of the similar
+ * ones: dependency injection makes them all look alike.
  * A file moved or split in the same commit keeps its known pairs (staged changes).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { run } from '../tools.mjs';
 import { stagedChanges } from '../ratchet.mjs';
 
@@ -39,15 +42,17 @@ export default function dup(cfg, { shrink, args = [] } = {}) {
   const init = args.includes('--init');
   if (init && existsSync(KNOWN)) throw new Error(`${cfg.stateRel('known-clones.json')} exists: a baseline is created once, then it can only shrink (--shrink).`);
   const outDir = mkdtempSync(join(tmpdir(), 'jscpd-'));
-  run('jscpd', [...cfg.sources.filter((s) => existsSync(join(cfg.root, s))), '--silent', '--reporters', 'json', '--output', outDir], { root: cfg.root, quiet: true });
+  run('jscpd', [...cfg.sources.filter((x) => existsSync(join(cfg.root, x))), '--similarity', '--absolute', '--silent', '--reporters', 'json', '--output', outDir], { root: cfg.root, quiet: true });
   const report = JSON.parse(readFileSync(join(outDir, 'jscpd-report.json'), 'utf8'));
   rmSync(outDir, { recursive: true, force: true });
+  const clones = report.duplicates.filter((c) => c.kind !== 'similar' || !/^\s*constructor\s*\(/.test(c.fragment ?? ''));
   const count = new Map();
   const sample = new Map();
-  for (const c of report.duplicates) {
-    const key = pair(c.firstFile.name, c.secondFile.name);
+  for (const c of clones) {
+    const [a, b] = [relative(cfg.root, c.firstFile.name), relative(cfg.root, c.secondFile.name)];
+    const key = pair(a, b);
     count.set(key, (count.get(key) ?? 0) + 1);
-    sample.set(key, `${c.firstFile.name}:${c.firstFile.start} = ${c.secondFile.name}:${c.secondFile.start} (${c.lines} lines)`);
+    sample.set(key, [...(sample.get(key) ?? []), c.kind === 'similar' ? `similar copy: ${a}:${c.firstFile.start} ~ ${b}:${c.secondFile.start} (${c.lines} lines)` : `copy: ${a}:${c.firstFile.start} = ${b}:${c.secondFile.start} (${c.lines} lines)`]);
   }
   if (init) {
     mkdirSync(dirname(KNOWN), { recursive: true });
@@ -60,7 +65,7 @@ export default function dup(cfg, { shrink, args = [] } = {}) {
     writeFileSync(KNOWN, JSON.stringify(Object.fromEntries(Object.entries(known).sort()), null, 2) + '\n');
     console.log(`Baseline: known pairs follow the moved or split files in ${cfg.stateRel('known-clones.json')} (stage the file).`);
   }
-  const problems = [...count].filter(([k, n]) => n > (known[k] ?? 0)).map(([k]) => `new copy: ${sample.get(k)}`);
+  const problems = [...count].filter(([k, n]) => n > (known[k] ?? 0)).flatMap(([k]) => sample.get(k).map((x) => `new ${x}`));
   if (shrink) {
     const next = Object.fromEntries(Object.entries(known).flatMap(([k, n]) => (count.has(k) ? [[k, Math.min(n, count.get(k))]] : [])));
     writeFileSync(KNOWN, JSON.stringify(next, null, 2) + '\n');
@@ -70,6 +75,6 @@ export default function dup(cfg, { shrink, args = [] } = {}) {
     return false;
   }
   const total = report.statistics.total;
-  console.log(`Duplication: ${total.percentage}% (${total.clones} known clones, none new).`);
+  console.log(`Duplication: ${total.percentage.toFixed(2)}% (${clones.length} known clones, none new).`);
   return true;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@narisraz/quality-gate",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Quality gates for AI-written code: human-validated business rules, a knowledge registry, reuse and duplication checks, code-health ratchets. One command blocks the deploy.",
   "type": "module",
   "license": "MIT",
@@ -47,7 +47,7 @@
     "@clack/prompts": "1.9.0",
     "dependency-cruiser": "17.4.3",
     "fast-check": "4.11.0",
-    "jscpd": "4.3.0",
+    "jscpd": "5.4.3",
     "typescript": "5.9.3"
   },
   "peerDependencies": {
