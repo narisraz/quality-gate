@@ -719,6 +719,8 @@ test('shared depends on no context', () => {
 test('a file outside a known context or layer is refused, and told where to go', () => {
   const unknown = archProject({ 'packages/domain/src/invoicing/model/x.ts': 'export const x = 1;\n' });
   archFails(unknown, /rule 9: .*"invoicing" is not a known context \(billing, accounting\)/);
+  const flat = archProject({ 'packages/domain/src/money.ts': 'export const x = 1;\n' });
+  archFails(flat, /rule 9: packages\/domain\/src\/money\.ts: the root of the domain holds only index\.ts/);
   const layer = archProject({ 'apps/api/src/billing/services/x.ts': 'export const x = 1;\n' });
   archFails(layer, /"services" is not a layer of the context billing\. Put it in apps\/api\/src\/<context>\/\{application,infrastructure,http\}\//);
 });

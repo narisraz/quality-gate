@@ -56,6 +56,7 @@ export function placeOf(arch, file) {
 
 function place(arch, file, root, base, layers) {
   const [first, second, ...rest] = file.slice(base.length + 1).split('/');
+  if (second === undefined && root === 'domain' && !isIndex(first)) return { problem: `${file}: the root of the domain holds only index.ts. ${suggestion(arch, root, base, DOMAIN_LAYERS)}` };
   if (second === undefined) return { root, kind: 'root', index: isIndex(first) };
   if (first === 'shared') return { root, kind: 'shared' };
   if (root !== 'domain' && first === 'platform') return { root, kind: 'platform' };
