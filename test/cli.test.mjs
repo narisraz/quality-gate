@@ -986,3 +986,43 @@ test('after-shell hook: core code written by a shell command before the red is r
   assert.equal(r.status, 2);
   assert.match(r.stderr, /src\/core\/add\.ts changed outside the editor[\s\S]*step "red"[\s\S]*git checkout -- /);
 });
+
+const costlyProject = (code) => project({
+  'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['loops'] }),
+  'src/a.ts': code,
+});
+
+test('loops: a linear search or a second loop inside a loop fails as O(n·m), a Set or a Map built first passes', () => {
+  const search = gate(costlyProject('export const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));\n'), 'loops');
+  assert.equal(search.status, 1);
+  assert.match(search.stderr, /src\/a\.ts:1 .*b\.includes.* O\(n·m\)/);
+  const nested = gate(costlyProject('export function pairs(a: number[], b: number[]) {\n  let n = 0;\n  for (const x of a) for (const y of b) if (x === y) n++;\n  return n;\n}\n'), 'loops');
+  assert.equal(nested.status, 1);
+  assert.match(nested.stderr, /src\/a\.ts:3 .*for \(const y of b\)/);
+  const indexed = gate(costlyProject('export const both = (a: string[], b: string[]) => { const inB = new Set(b); return a.filter((x) => inB.has(x)); };\n'), 'loops');
+  assert.equal(indexed.status, 0, indexed.stderr);
+  const fixed = gate(costlyProject("export const kinds = (a: string[]) => a.filter((x) => ['a', 'b'].includes(x));\n"), 'loops');
+  assert.equal(fixed.status, 0, 'a search in a literal list is constant time');
+});
+
+test('loops: a database query awaited in a loop fails as N+1, an await in a loop fails as sequential, Promise.all passes', () => {
+  const nPlusOne = gate(costlyProject('export async function names(pool: any, ids: string[]) {\n  const out = [];\n  for (const id of ids) out.push(await pool.query("select 1", [id]));\n  return out;\n}\n'), 'loops');
+  assert.equal(nPlusOne.status, 1);
+  assert.match(nPlusOne.stderr, /src\/a\.ts:3 .*pool\.query.*N\+1/);
+  const sequential = gate(costlyProject('export async function send(ids: string[], notify: (id: string) => Promise<void>) {\n  for (const id of ids) await notify(id);\n}\n'), 'loops');
+  assert.equal(sequential.status, 1);
+  assert.match(sequential.stderr, /src\/a\.ts:2 .*await notify.*one after the other/);
+  const together = gate(costlyProject('export const send = (ids: string[], notify: (id: string) => Promise<void>) => Promise.all(ids.map((id) => notify(id)));\n'), 'loops');
+  assert.equal(together.status, 0, together.stderr);
+});
+
+test('loops: today\'s costly loops are frozen by init, a new one still fails', () => {
+  const root = costlyProject('export const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));\n');
+  assert.equal(gate(root, 'loops', '--init').status, 0);
+  assert.equal(gate(root, 'loops').status, 0);
+  writeFileSync(join(root, 'src/a.ts'), 'export const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));\nexport const any = (a: string[], b: string[]) => a.some((x) => b.indexOf(x) >= 0);\n');
+  const r = gate(root, 'loops');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/a\.ts:2 .*b\.indexOf/);
+  assert.doesNotMatch(r.stderr, /b\.includes/);
+});

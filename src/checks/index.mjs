@@ -12,6 +12,7 @@ export const CHECKS = {
   constants: () => import('./constants.mjs'),
   readable: () => import('./readable.mjs'),
   patterns: () => import('./patterns.mjs'),
+  loops: () => import('./loops.mjs'),
   map: () => import('../map.mjs'),
 };
 
