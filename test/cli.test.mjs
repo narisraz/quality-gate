@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -432,6 +432,17 @@ test('a flag is not a question: task ask --help sends nothing to the client', ()
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /Usage: quality-gate task ask/);
   assert.equal(JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).questions ?? undefined, undefined);
+});
+
+test('cancel: a test written then removed no longer stops the cancel', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.test.ts'), 'test');
+  assert.match(gate(root, 'task', 'cancel', 'not needed').stderr, /undo those changes/, 'the test is still there');
+  rmSync(join(root, 'src/core/add.test.ts'));
+  assert.equal(gate(root, 'task', 'cancel', 'not needed').status, 0);
 });
 
 test('done writes the journal, the map and the catalog, and asks for a decision when the structure changes', () => {

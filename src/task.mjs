@@ -414,7 +414,9 @@ export default async function task(cfg, [sub, ...rest]) {
   if (sub === 'cancel') {
     const why = rest.join(' ').trim();
     if (!why) throw new Error('Usage: quality-gate task cancel "<why: the client\'s words>"');
-    if (current.coreWritten?.length || current.testsWritten?.length) throw new Error(`This task already wrote ${[...(current.testsWritten ?? []), ...(current.coreWritten ?? [])].join(', ')}: undo those changes first (git checkout -- <files>), then cancel.`);
+    const stillChanged = new Set(changedFiles(cfg, current.base).map((f) => f.file));
+    const written = [...(current.testsWritten ?? []), ...(current.coreWritten ?? [])].filter((f) => stillChanged.has(f));
+    if (written.length) throw new Error(`This task already wrote ${written.join(', ')}: undo those changes first (git checkout -- <files>), then cancel.`);
     const journal = cfg.docs.journal ? writeJournal(cfg, current, null, [], why) : null;
     rmSync(taskFile(cfg));
     await emit(cfg, current, { type: 'cancel', text: why, data: { journal } });
