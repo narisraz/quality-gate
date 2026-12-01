@@ -1,6 +1,6 @@
 {
   "name": "@narisraz/create",
-  "version": "0.19.6",
+  "version": "0.19.7",
   "description": "npm create @narisraz: a new project with everything from the first commit (business rules in one package, quality gate, Claude Code harness, docs, CI, live follow-up).",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,6 @@
     "README.md"
   ],
   "dependencies": {
-    "@narisraz/quality-gate": "0.19.6"
+    "@narisraz/quality-gate": "0.19.7"
   }
 }

@@ -7,16 +7,40 @@
  *
  * A file moved with git (staged rename) keeps its known debt: its ids follow it to the new path,
  * and the file is rewritten with the same number of ids. A move is not new debt, nor a fix.
+ * A file split in the same commit (deleted or moved, its parts in new files) keeps its debt the same way:
+ * a known item gone from the old file follows the same item ("X @ …") found in one of the new files.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, posix, relative } from 'node:path';
 
-/** The staged renames of the repository that holds `dir`, old path → new path (repository-relative). */
-export function stagedRenames(dir) {
+/** The staged changes of the repository that holds `dir` (repository-relative paths). */
+function stagedChanges(dir) {
   const r = spawnSync('git', ['diff', '--cached', '-M', '--name-status', 'HEAD'], { cwd: dir, encoding: 'utf8' });
-  if (r.status !== 0) return new Map();
-  return new Map(r.stdout.split('\n').filter((l) => l.startsWith('R')).map((l) => l.split('\t').slice(1, 3)));
+  const lines = r.status === 0 ? r.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
+  return {
+    renames: new Map(lines.filter((l) => l[0].startsWith('R')).map((l) => [l[1], l[2]])),
+    /** Files whose old content is gone: deleted, or the new path of a moved file. */
+    left: new Set(lines.filter((l) => l[0] === 'D' || l[0].startsWith('R')).map((l) => l.at(-1))),
+    /** Files the commit creates: added, or the new path of a moved file. */
+    added: new Set(lines.filter((l) => l[0] === 'A' || l[0].startsWith('R')).map((l) => l.at(-1))),
+  };
+}
+
+/** The staged renames of the repository that holds `dir`, old path → new path (repository-relative). */
+export const stagedRenames = (dir) => stagedChanges(dir).renames;
+
+const splitId = (id) => { const i = id.lastIndexOf(' @ '); return i < 0 ? null : { what: id.slice(0, i), file: id.slice(i + 3) }; };
+
+/** Known ids gone from a split file, each replaced by the same item found in a file the commit adds. */
+export function followSplits(known, found, { left, added }) {
+  const orphans = [...known].filter((id) => !found.has(id) && left.has(splitId(id)?.file));
+  for (const id of orphans) {
+    const { what } = splitId(id);
+    const heir = [...found.keys()].find((f) => !known.has(f) && splitId(f)?.what === what && added.has(splitId(f).file));
+    if (heir) { known.delete(id); known.add(heir); }
+  }
+  return known;
 }
 
 /** Where a relative import lands once the importer and the imported file have moved. */
@@ -46,11 +70,12 @@ export function ratchet(path, found, args = process.argv) {
     console.log(`Baseline created: ${found.size} known items in ${relative(process.cwd(), path)}.`);
   }
   const recorded = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
-  const renames = recorded.length ? stagedRenames(dirname(path)) : new Map();
-  const known = new Set(recorded.map((id) => followRenames(id, renames)));
+  const changes = recorded.length ? stagedChanges(dirname(path)) : { renames: new Map(), left: new Set(), added: new Set() };
+  const { renames } = changes;
+  const known = followSplits(new Set(recorded.map((id) => followRenames(id, renames))), found, changes);
   if (recorded.some((id) => !known.has(id))) {
     writeFileSync(path, JSON.stringify([...known].sort(), null, 2) + '\n');
-    console.log(`Baseline: known items follow ${renames.size} moved files in ${relative(process.cwd(), path)} (stage the file).`);
+    console.log(`Baseline: known items follow the moved or split files in ${relative(process.cwd(), path)} (stage the file).`);
   }
   const fresh = [...found].filter(([id]) => !known.has(id));
   const gone = [...known].filter((id) => !found.has(id));

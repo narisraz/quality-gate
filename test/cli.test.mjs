@@ -55,6 +55,18 @@ test('known debt follows a file moved with git, and the baseline keeps its size'
   assert.equal(known.length, 2);
 });
 
+test('known debt follows a file split in two new files', () => {
+  const root = project({ 'src/a.ts': 'export const double = (n: number) => n * 2;\n', 'src/b.ts': 'export const double = (x: number) => x + x;\n' });
+  assert.equal(gate(root, 'reuse', '--init').status, 0);
+  const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+  git('init', '-q'); git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+  rmSync(join(root, 'src/b.ts'));
+  writeFileSync(join(root, 'src/c.ts'), `export const double = (x: number) => x + x;\n${Array.from({ length: 12 }, (_, i) => `export const v${i} = ${i};`).join('\n')}\n`);
+  git('add', '-A');
+  assert.equal(gate(root, 'reuse').status, 0, 'a split is not new debt');
+  assert.ok(JSON.parse(readFileSync(join(root, 'quality/known-reuse.json'), 'utf8')).includes('name double @ src/c.ts'));
+});
+
 test('the same code under another name fails', () => {
   const body = '{ const t = a.filter((x) => x > 0); let s = 0; for (const x of t) { s += x * 2; } return s > 10 ? s : -s; }';
   const root = project({ 'src/a.ts': `export function total(a: number[]) ${body}\n`, 'src/b.ts': `export function somme(b: number[]) ${body.replaceAll('x', 'y')}\n` });
