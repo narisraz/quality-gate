@@ -3,7 +3,7 @@
 | Check | Fails when |
 | --- | --- |
 | `rules` | a business rule a human validated changed, or a validation commit also touches other files |
-| `lint` | a new file, function or branch goes over the limits of your ESLint config, or a known one grows |
+| `lint` | a new file, function or branch goes over the limits of your ESLint config, or a known one grows; with `"lint": { "engine": "oxlint" }` the same limits come from `.oxlintrc.json` (oxlint, about 20 times faster on a large project) under the same baseline keys |
 | `deps` | a dependency breaks your `.dependency-cruiser.cjs` (layers, purity, cycles) |
 | `architecture` | a file breaks the architecture by business context (DDD): misplaced file, a context entered other than by its `index.ts`, a controller that queries the database, two types in one file… ([rules](contexts.md)) |
 | `dup` | a new copy-paste between two files appears (jscpd) |
@@ -13,6 +13,7 @@
 | `tests` (opt-in) | a commit changes core code (`tests.core`) without changing a test or a rule; a pure refactor says `No-test-change: <why>` in its message and is listed |
 | `constants` (opt-in) | a new top-level constant with a bare value (a rate, a limit, a regex) appears outside the home of a declared knowledge entry |
 | `readable` (opt-in) | a new test a human cannot read at a glance: longer than `readable.maxLines` lines (15) or named by fewer than `readable.minWords` words (3); known tests in `known-unreadable-tests.json` (ratchet) |
+| `patterns` (opt-in) | the code breaks a structural rule of the project written for [ast-grep](https://ast-grep.github.io) (`sgconfig.yml` and its rule folders), e.g. a cast to a checked type outside the one function allowed to make it; a rule allows files with `ignores` |
 
 ## Ratchets
 

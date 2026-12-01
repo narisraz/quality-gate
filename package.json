@@ -51,11 +51,19 @@
     "typescript": "5.9.3"
   },
   "peerDependencies": {
+    "@ast-grep/cli": ">=0.40",
     "eslint": ">=9",
+    "oxlint": ">=1",
     "vitest": ">=3"
   },
   "peerDependenciesMeta": {
+    "@ast-grep/cli": {
+      "optional": true
+    },
     "eslint": {
+      "optional": true
+    },
+    "oxlint": {
       "optional": true
     },
     "vitest": {
@@ -63,7 +71,9 @@
     }
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.51.3",
     "@types/node": "22.20.5",
+    "oxlint": "1.96.0",
     "vitest": "4.1.10"
   },
   "packageManager": "pnpm@10.28.0"

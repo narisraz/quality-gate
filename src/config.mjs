@@ -18,6 +18,8 @@ export const DEFAULTS = {
   rulePackages: [],
   /** Branch a validation commit is compared with. */
   mainBranch: 'origin/main',
+  /** `lint` check: eslint (the project's ESLint config) or oxlint (its .oxlintrc.json), same baseline either way. */
+  lint: { engine: 'eslint' },
   reuse: { minShapeSize: 25, sameNameAllowed: [] },
   catalog: { home: 'a shared package' },
   /** dependency-cruiser: config file and the paths it cruises (check skipped when the file is missing). */
@@ -53,6 +55,6 @@ export function loadConfig(cwd = process.cwd()) {
   const root = findRoot(cwd);
   const file = join(root, 'quality.config.json');
   const own = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const cfg = { ...DEFAULTS, ...own, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps }, tests: { ...DEFAULTS.tests, ...own.tests }, constants: { ...DEFAULTS.constants, ...own.constants }, readable: { ...DEFAULTS.readable, ...own.readable }, size: { ...DEFAULTS.size, ...own.size }, docs: { ...DEFAULTS.docs, ...own.docs }, map: { ...DEFAULTS.map, ...own.map } };
+  const cfg = { ...DEFAULTS, ...own, lint: { ...DEFAULTS.lint, ...own.lint }, reuse: { ...DEFAULTS.reuse, ...own.reuse }, catalog: { ...DEFAULTS.catalog, ...own.catalog }, deps: { ...DEFAULTS.deps, ...own.deps }, tests: { ...DEFAULTS.tests, ...own.tests }, constants: { ...DEFAULTS.constants, ...own.constants }, readable: { ...DEFAULTS.readable, ...own.readable }, size: { ...DEFAULTS.size, ...own.size }, docs: { ...DEFAULTS.docs, ...own.docs }, map: { ...DEFAULTS.map, ...own.map } };
   return { ...cfg, root, statePath: (name) => join(root, cfg.state, name), stateRel: (name) => join(cfg.state, name) };
 }

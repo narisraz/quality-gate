@@ -22,21 +22,7 @@
  */
 import { loadConfig } from './config.mjs';
 import { validate } from './checks/rules.mjs';
-
-const CHECKS = {
-  rules: () => import('./checks/rules.mjs'),
-  lint: () => import('./checks/lint.mjs'),
-  deps: () => import('./checks/deps.mjs'),
-  architecture: () => import('./checks/architecture.mjs'),
-  dup: () => import('./checks/dup.mjs'),
-  reuse: () => import('./checks/reuse.mjs'),
-  knowledge: () => import('./checks/knowledge.mjs'),
-  catalog: () => import('./checks/catalog.mjs'),
-  tests: () => import('./checks/tests.mjs'),
-  constants: () => import('./checks/constants.mjs'),
-  readable: () => import('./checks/readable.mjs'),
-  map: () => import('./map.mjs'),
-};
+import { CHECKS } from './checks/index.mjs';
 
 const [command = 'help', ...rest] = process.argv.slice(2);
 const flags = { args: rest, shrink: rest.includes('--shrink'), write: rest.includes('--write'), quiet: rest.includes('--quiet') };

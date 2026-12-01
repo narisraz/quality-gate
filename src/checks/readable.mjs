@@ -4,10 +4,8 @@
  * lines in its body): setup goes into named helpers with the words of the business. Existing debt is recorded in
  * known-unreadable-tests.json (ratchet).
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import ts from 'typescript';
-import { testFiles } from '../code-index.mjs';
+import { indexed, parseFile, testFiles } from '../code-index.mjs';
 import { ratchet } from '../ratchet.mjs';
 
 const TEST_CALLS = new Set(['it', 'test']);
@@ -31,7 +29,7 @@ const words = (title) => title.replace(/%[a-z#%]|\$[\w.]+/gi, ' ').split(/\s+/).
 
 export function unreadableTests(cfg, file, text) {
   const { maxLines, minWords } = cfg.readable;
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = parseFile(cfg.root, file, text);
   const found = new Map();
   const visit = (n) => {
     if (ts.isCallExpression(n) && testCallee(n.expression)) {
@@ -52,7 +50,9 @@ export function unreadableTests(cfg, file, text) {
 export default async function readable(cfg, { args } = {}) {
   const found = new Map();
   const files = testFiles(cfg);
-  for (const file of files) for (const [id, why] of unreadableTests(cfg, file, readFileSync(join(cfg.root, file), 'utf8'))) found.set(id, why);
+  // The thresholds are part of the index key: changing them in the config reads every test again.
+  const kind = `readable ${cfg.readable.maxLines} ${cfg.readable.minWords}`;
+  for (const items of indexed(cfg, kind, files, (file, text) => [...unreadableTests(cfg, file, text)]).values()) for (const [id, why] of items) found.set(id, why);
   const { fresh, known } = ratchet(cfg.statePath('known-unreadable-tests.json'), found, args);
   if (fresh.length) {
     console.error(`✗ A test a human cannot read at a glance. Each test is one behaviour, named by a sentence, short;\n  setup and long inputs go into helpers named with the words of the business, expected amounts are explained.\n${fresh.map((p) => `  ${p}`).join('\n')}`);

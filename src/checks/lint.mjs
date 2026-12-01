@@ -4,6 +4,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
+import ts from 'typescript';
+import { parseFile } from '../code-index.mjs';
 import { run } from '../tools.mjs';
 import { stagedChanges } from '../ratchet.mjs';
 
@@ -27,23 +29,59 @@ export function followMoves(baseline, found, { renames, left, added }) {
   return next;
 }
 
+/**
+ * Every error of the linter the project chose (`lint.engine`: eslint, or oxlint and its .oxlintrc.json, the same rules
+ * many times faster), as { file, line, rule, name, value, message }: "Function 'Chiffres' has a complexity of 38."
+ * gives name Chiffres and value 38. Both engines give the same keys, so a project can switch without a new baseline.
+ */
+function errors(cfg) {
+  if (cfg.lint.engine === 'oxlint') {
+    return JSON.parse(run('oxlint', ['--format', 'json', ...cfg.sources], { root: cfg.root })).diagnostics
+      .filter((d) => d.severity === 'error')
+      .map((d) => {
+        const v = /\((\d+)\)|of (\d+)\./.exec(d.message);
+        return { file: d.filename, line: d.labels?.[0]?.span?.line ?? 1, rule: ruleOf(d.code), name: /[`']([^`']+)[`']/.exec(d.message)?.[1] ?? methodAt(cfg.root, d.filename, d.labels?.[0]?.span?.line), value: Number(v?.[1] ?? v?.[2]), message: d.message };
+      });
+  }
+  return JSON.parse(run('eslint', ['.', '-f', 'json'], { root: cfg.root })).flatMap((f) => f.messages.filter((x) => x.severity === 2).map((m) => ({
+    file: relative(cfg.root, f.filePath), line: m.line, rule: m.ruleId, name: /'([^']+)'/.exec(m.message)?.[1] ?? '', value: Number(/(\d+)\)?\. Maximum/.exec(m.message)?.[1]), message: m.message,
+  })));
+}
+
+/**
+ * oxlint leaves the method out of some messages ("Function has too many parameters") where ESLint names it
+ * ("Method 'prevenir' has…"): the name of the method whose head is on that line, so the keys stay the same.
+ */
+function methodAt(root, file, line) {
+  if (!line) return '';
+  const sf = parseFile(root, file);
+  const lineOf = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+  let name = '';
+  const visit = (n) => {
+    if (ts.isMethodDeclaration(n) && ts.isIdentifier(n.name) && lineOf(n.name.getStart(sf)) <= line && line <= lineOf(n.parameters.end)) name = n.name.text;
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return name;
+}
+
+/** oxlint's "eslint(complexity)" is ESLint's "complexity", "typescript(x)" is "@typescript-eslint/x", "react(x)" is "react/x". */
+function ruleOf(code) {
+  const [, plugin, rule] = /^([\w-]+)\((.+)\)$/.exec(code) ?? [null, null, code];
+  if (!plugin || plugin === 'eslint') return rule;
+  return `${plugin === 'typescript' ? '@typescript-eslint' : plugin}/${rule}`;
+}
+
 export default function lint(cfg, { shrink, args = [] } = {}) {
   const BASELINE = cfg.statePath('baseline.json');
   const init = args.includes('--init');
   if (init && existsSync(BASELINE)) throw new Error(`${cfg.stateRel('baseline.json')} exists: a baseline is created once, then it can only shrink (--shrink).`);
-  const out = run('eslint', ['.', '-f', 'json'], { root: cfg.root });
-  /** "Function 'Chiffres' has a complexity of 38." → key "...::complexity::Chiffres", value 38 */
   const found = new Map();
   const hard = [];
-  for (const f of JSON.parse(out)) {
-    for (const m of f.messages.filter((x) => x.severity === 2)) {
-      const file = relative(cfg.root, f.filePath);
-      const name = /'([^']+)'/.exec(m.message)?.[1] ?? '';
-      const value = Number(/(\d+)\)?\. Maximum/.exec(m.message)?.[1]);
-      const where = `${file}:${m.line}`;
-      if (!Number.isFinite(value)) hard.push(`${where} ${m.ruleId}: ${m.message}`);
-      else found.set(`${file}::${m.ruleId}::${name}`, { value, where, message: m.message });
-    }
+  for (const m of errors(cfg)) {
+    const where = `${m.file}:${m.line}`;
+    if (!Number.isFinite(m.value)) hard.push(`${where} ${m.rule}: ${m.message}`);
+    else found.set(`${m.file}::${m.rule}::${m.name}`, { value: m.value, where, message: m.message });
   }
   if (init) {
     if (hard.length) {

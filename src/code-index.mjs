@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
@@ -43,6 +43,21 @@ function listFiles({ root: ROOT, sources }) {
   }
 }
 
+const PARSED = new Map();
+
+/**
+ * The file read and parsed once per process: the checks that run together (check, the edit hook) share the trees.
+ * `text` is given when the caller already holds the content; a changed content is parsed again.
+ */
+export function parseFile(root, file, text = readFileSync(join(root, file), 'utf8')) {
+  const key = join(root, file);
+  const hit = PARSED.get(key);
+  if (hit?.text === text) return hit.sf;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  PARSED.set(key, { text, sf });
+  return sf;
+}
+
 const isFunctionValue = (n) => n && (ts.isArrowFunction(n) || ts.isFunctionExpression(n));
 const exported = (n) => (ts.getCombinedModifierFlags(n) & ts.ModifierFlags.Export) !== 0;
 
@@ -74,26 +89,67 @@ function firstDocLine(node, sf) {
 
 /** One entry per top-level declaration: { file, line, name, kind: 'function'|'value'|'type'|'class', exported, shape?, doc } */
 export function declarations(cfg, files = sourceFiles(cfg)) {
-  const ROOT = cfg.root;
-  const all = [];
+  return [...indexed(cfg, 'declarations', files, (file, text) => fileDeclarations(cfg.root, file, text)).values()].flat();
+}
+
+/**
+ * What a check reads from each file (`compute(file, text)`, a JSON value), kept between runs in .quality/index.json
+ * (git-ignored) by the content of the file: the edit hook runs after every write, and only the files changed since
+ * are read again. Returns a Map file → value. A new version of the gate starts a new index.
+ */
+export function indexed(cfg, kind, files, compute) {
+  const index = loadIndex(cfg.root);
+  const section = (index.kinds[kind] ??= {});
+  const out = new Map();
+  let changed = false;
   for (const file of files) {
-    const sf = ts.createSourceFile(file, readFileSync(join(ROOT, file), 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-    const add = (node, name, kind, body) => all.push({
-      file, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, name, kind,
-      exported: exported(node), shape: body ? shape(body) : undefined, doc: firstDocLine(node, sf),
-      signature: kind === 'function' ? sf.text.slice(node.getStart(sf), (body?.body ?? body)?.getStart(sf) ?? node.end).replace(/\s+/g, ' ').trim() : undefined,
-    });
-    for (const st of sf.statements) {
-      if (ts.isFunctionDeclaration(st) && st.name) add(st, st.name.text, 'function', st);
-      else if (ts.isVariableStatement(st)) {
-        for (const d of st.declarationList.declarations) {
-          if (!ts.isIdentifier(d.name)) continue;
-          if (isFunctionValue(d.initializer)) add(st, d.name.text, 'function', d.initializer);
-          else add(st, d.name.text, 'value');
-        }
-      } else if (ts.isClassDeclaration(st) && st.name) add(st, st.name.text, 'class');
-      else if ((ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st))) add(st, st.name.text, 'type');
-    }
+    const text = readFileSync(join(cfg.root, file), 'utf8');
+    const sha = createHash('sha1').update(text).digest('hex');
+    if (section[file]?.sha !== sha) { section[file] = { sha, value: compute(file, text) }; changed = true; }
+    out.set(file, section[file].value);
+  }
+  if (changed) saveIndex(cfg.root, index);
+  return out;
+}
+
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const indexFile = (root) => join(root, '.quality', 'index.json');
+const INDEXES = new Map();
+function loadIndex(root) {
+  if (!INDEXES.has(root)) {
+    let saved = null;
+    try { saved = JSON.parse(readFileSync(indexFile(root), 'utf8')); } catch { /* none yet */ }
+    INDEXES.set(root, saved?.version === VERSION && saved.kinds ? saved : { version: VERSION, kinds: {} });
+  }
+  return INDEXES.get(root);
+}
+function saveIndex(root, index) {
+  for (const section of Object.values(index.kinds)) for (const file of Object.keys(section)) if (!existsSync(join(root, file))) delete section[file];
+  try {
+    mkdirSync(join(root, '.quality'), { recursive: true });
+    if (!existsSync(join(root, '.quality', '.gitignore'))) writeFileSync(join(root, '.quality', '.gitignore'), '*\n');
+    writeFileSync(indexFile(root), JSON.stringify(index));
+  } catch { /* a read-only checkout: no index, the next run reads the files again */ }
+}
+
+function fileDeclarations(root, file, text) {
+  const all = [];
+  const sf = parseFile(root, file, text);
+  const add = (node, name, kind, body) => all.push({
+    file, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, name, kind,
+    exported: exported(node), shape: body ? shape(body) : undefined, doc: firstDocLine(node, sf),
+    signature: kind === 'function' ? sf.text.slice(node.getStart(sf), (body?.body ?? body)?.getStart(sf) ?? node.end).replace(/\s+/g, ' ').trim() : undefined,
+  });
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && st.name) add(st, st.name.text, 'function', st);
+    else if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) {
+        if (!ts.isIdentifier(d.name)) continue;
+        if (isFunctionValue(d.initializer)) add(st, d.name.text, 'function', d.initializer);
+        else add(st, d.name.text, 'value');
+      }
+    } else if (ts.isClassDeclaration(st) && st.name) add(st, st.name.text, 'class');
+    else if ((ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st))) add(st, st.name.text, 'type');
   }
   return all;
 }

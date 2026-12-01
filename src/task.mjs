@@ -36,7 +36,6 @@
  * task; writing core code (tests.core) also needs the classification, validated rules and a red test.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
@@ -47,6 +46,7 @@ import context from './context.mjs';
 import { nextStory, parseStories, PLAN_QUESTION, planOutcome, readPlan, savePlan, storyDelivered, YES } from './plan.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 import { architectureOf, glossariesFor, placeOf } from './architecture.mjs';
+import { runQuiet } from './checks/index.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
@@ -74,13 +74,9 @@ export const isCore = (cfg, f) => inside(cfg.tests?.core ?? [], f) && !isTestFil
 export const isSource = (cfg, f) => inside(cfg.sources, f);
 
 /** The fast structural checks run after each write (reuse, knowledge home, constants): the failures' messages. */
+/** The structural checks run after each write (`hook`, by default reuse, knowledge, constants, readable), in this process. */
 export function writeChecks(cfg) {
-  const failed = [];
-  for (const c of (cfg.hook ?? ['reuse', 'knowledge', 'constants', 'readable']).filter((x) => cfg.checks.includes(x))) {
-    const r = spawnSync(process.execPath, [new URL('./cli.mjs', import.meta.url).pathname, c], { cwd: cfg.root, encoding: 'utf8' });
-    if (r.status !== 0) failed.push(r.stderr.trim() || r.stdout.trim());
-  }
-  return failed;
+  return runQuiet(cfg, (cfg.hook ?? ['reuse', 'knowledge', 'constants', 'readable']).filter((x) => cfg.checks.includes(x)));
 }
 
 const contentSha = (cfg, f) => (existsSync(join(cfg.root, f)) ? createHash('sha256').update(readFileSync(join(cfg.root, f))).digest('hex') : 'deleted');
@@ -111,7 +107,7 @@ export async function catchUp(cfg, task) {
     if (refused) { refusals.push(`${f} changed outside the editor, so no hook checked it: ${refused}`); await emit(cfg, task, { type: 'refused', file: f, text: refused }); continue; }
     await sendWrite(cfg, task, f);
   }
-  const checks = unseen.some((f) => isSource(cfg, f)) ? writeChecks(cfg) : [];
+  const checks = unseen.some((f) => isSource(cfg, f)) ? await writeChecks(cfg) : [];
   return { refusals, checks };
 }
 /** The production code a task changed (tests left out) and the modules it falls in: a task too big to check at a glance should have been split. */

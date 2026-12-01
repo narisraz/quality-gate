@@ -42,7 +42,7 @@ export default async function hook(cfg, which) {
     const told = fresh.length ? `The client just commented your code on the live view:\n${fresh.map((r) => `  ${remarkLine(r)}`).join('\n')}\nRead those lines, change the code if they ask, then answer each: npx quality-gate task reply <n> "<…>"` : '';
     const tell = () => { if (told) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: told } })); return true; };
     if (file && !/\.(tsx?|mjs|cjs|jsx?)$/.test(file)) return tell();
-    const failed = writeChecks(cfg);
+    const failed = await writeChecks(cfg);
     if (!failed.length) return tell();
     const where = file ? ` after writing ${relative(cfg.root, file)}` : '';
     process.stderr.write(`quality-gate${where}:\n${failed.join('\n')}\nFix it now (import the existing code, or move the knowledge to its home) before going on.\n${told ? `\n${told}\n` : ''}`);

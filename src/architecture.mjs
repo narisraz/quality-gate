@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';
+import { parseFile } from './code-index.mjs';
 
 export const DOMAIN_LAYERS = ['model', 'events', 'ports'];
 export const API_LAYERS = ['application', 'infrastructure', 'http'];
@@ -98,7 +99,7 @@ const importsOf = (sf) => {
   return specs;
 };
 
-const parse = (root, file) => ts.createSourceFile(file, readFileSync(join(root, file), 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+const parse = (root, file) => parseFile(root, file);
 
 const touches = (arch, spec, target) => arch.database.some((d) => spec === d || spec.startsWith(`${d}/`) || (target && (target.replace(/\.tsx?$/, '').endsWith(`/${d}`) || target.replace(/(\/index)?\.tsx?$/, '').endsWith(`/${d}`))));
 const may = (p, layer) => p.kind === 'platform' || p.kind === 'root' || p.layer === layer;

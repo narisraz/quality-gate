@@ -42,6 +42,17 @@ test('a function name defined in a second file fails, unless it is known debt', 
   assert.notEqual(gate(root, 'reuse', '--init').status, 0, 'a baseline is created once');
 });
 
+test('the code index is kept between runs, and a file changed since is read again', () => {
+  const root = project({ 'src/a.ts': 'export const double = (n: number) => n * 2;\n', 'src/b.ts': 'export const triple = (x: number) => x * 3;\n' });
+  assert.equal(gate(root, 'reuse').status, 0);
+  assert.ok(existsSync(join(root, '.quality/index.json')), 'the index is written for the next run');
+  assert.equal(readFileSync(join(root, '.quality/.gitignore'), 'utf8'), '*\n');
+  writeFileSync(join(root, 'src/b.ts'), 'export const double = (x: number) => x + x;\n');
+  const r = gate(root, 'reuse');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /`double` is defined in 2 files/);
+});
+
 test('known debt follows a file moved with git, and the baseline keeps its size', () => {
   const root = project({ 'src/a.ts': 'export const double = (n: number) => n * 2;\n', 'src/b.ts': 'export const double = (x: number) => x + x;\n' });
   assert.equal(gate(root, 'reuse', '--init').status, 0);
@@ -200,6 +211,15 @@ test('after-edit hook hands a duplicate back to the model with exit 2', () => {
   assert.match(r.stderr, /`double` is defined in 2 files/);
   const start = gate(root, 'hook', 'session-start');
   assert.match(start.stdout, /quality-gate task start/);
+});
+
+test('after-edit hook hands back every failing check at once, from one run', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['reuse', 'constants'] }), 'src/a.ts': 'export const double = (n: number) => n * 2;\n' });
+  writeFileSync(join(root, 'src/b.ts'), 'export const double = (x: number) => x + x;\nexport const VAT_RATE = 20;\n');
+  const r = spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, 'src/b.ts') } }) });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /`double` is defined in 2 files/);
+  assert.match(r.stderr, /src\/b\.ts:2 VAT_RATE = 20/);
 });
 
 function tddProject() {
@@ -861,4 +881,35 @@ test('known clones follow a renamed file and a file split in the same commit, wi
   assert.deepEqual(followMoves(known, found, changes), { 'moved/a.ts <> z.ts': 2, 'parts/b1.ts <> z.ts': 1, 'c.ts <> d.ts': 1 });
   const untouched = { renames: new Map(), left: new Set(), added: new Set(['parts/b1.ts']) };
   assert.deepEqual(followMoves(known, found, untouched), known, 'a file still in place keeps its own pairs');
+});
+
+const branchy = (n) => `export function route(x: number) {\n${Array.from({ length: n }, (_, i) => `  if (x === ${i}) return ${i};`).join('\n')}\n  return -1;\n}\n`;
+
+test('lint with oxlint: today\'s complexity is recorded under the same keys as ESLint, and it may only shrink', () => {
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['lint'], lint: { engine: 'oxlint' } }),
+    '.oxlintrc.json': JSON.stringify({ categories: { correctness: 'off' }, rules: { complexity: ['error', 3], 'max-lines': ['error', { max: 3, skipBlankLines: true }] } }),
+    'src/a.ts': branchy(4),
+  });
+  assert.equal(gate(root, 'lint', '--init').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'quality/baseline.json'), 'utf8')), { 'src/a.ts::complexity::route': 5, 'src/a.ts::max-lines::': 7 });
+  writeFileSync(join(root, 'src/a.ts'), branchy(5));
+  const r = gate(root, 'lint');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/a\.ts:1 grew from 5 to 6/);
+});
+
+test('patterns: a structural rule of the project (ast-grep) fails where the code breaks it, outside the files it allows', () => {
+  const rule = ['id: only-verify-makes-checked', 'language: TypeScript', 'severity: error', 'message: Only verify may produce a Checked.', 'rule:', '  pattern: $X as Checked', 'ignores: ["src/checked.ts"]', ''].join('\n');
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['patterns'] }),
+    'sgconfig.yml': 'ruleDirs: [rules]\n',
+    'rules/checked.yml': rule,
+    'src/checked.ts': 'export type Checked = { ok: true };\nexport const verify = (e: unknown) => e as Checked;\n',
+  });
+  assert.equal(gate(root, 'patterns').status, 0);
+  writeFileSync(join(root, 'src/forged.ts'), "import type { Checked } from './checked';\nexport const forged = {} as Checked;\n");
+  const r = gate(root, 'patterns');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/forged\.ts:2 Only verify may produce a Checked\./);
 });
