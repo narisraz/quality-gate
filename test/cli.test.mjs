@@ -774,3 +774,14 @@ test('the map shows the business contexts and the arrows between them', () => {
   const text = readFileSync(join(root, 'docs/architecture.md'), 'utf8');
   assert.match(text, /## Business contexts and their dependencies[\s\S]*c_billing\["billing<br\/>1 file"\][\s\S]*c_accounting --> c_billing/);
 });
+
+test('a refactor without a test passes the commit-msg hook when its message says why', () => {
+  const root = repo({ 'src/domain/a.ts': 'export const a = 1;\n', '.githooks/commit-msg': '#!/bin/sh\n' });
+  writeFileSync(join(root, 'src/domain/a.ts'), 'export const a: number = 1;\n');
+  sh(root, 'add', '-A');
+  writeFileSync(join(root, 'msg'), 'Type it\n');
+  assert.equal(gate(root, 'tests', '--message-file', 'msg').status, 1);
+  writeFileSync(join(root, 'msg'), 'Type it\n\nNo-test-change: type annotation only\n');
+  assert.equal(gate(root, 'tests', '--message-file', 'msg').status, 0);
+  assert.match(gate(root, 'check', '--fast').stdout, /checked with the commit message/, 'the pre-commit leaves it to commit-msg');
+});

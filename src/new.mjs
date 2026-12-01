@@ -129,6 +129,7 @@ export function files(a) {
   out['pnpm-workspace.yaml'] = `packages:\n  - 'packages/*'\n  - 'apps/*'\n\nonlyBuiltDependencies:\n  - esbuild\n`;
   out['tsconfig.base.json'] = json({ compilerOptions: { target: 'ES2022', lib: ['ES2022'], module: 'ESNext', moduleResolution: 'bundler', strict: true, noUncheckedIndexedAccess: true, skipLibCheck: true, isolatedModules: true, declaration: true } });
   out['.gitignore'] = ['node_modules', 'dist', '.env', 'reports', '.stryker-tmp', 'coverage/', '.quality/', ''].join('\n');
+  out['.githooks/commit-msg'] = '#!/usr/bin/env sh\n# Core code changed without a test: the message must say why (No-test-change: <why>).\nexec pnpm -s exec quality-gate tests --message-file "$1"\n';
   out['.githooks/pre-commit'] = '#!/usr/bin/env sh\n# Fast checks before every commit; the full gate runs in CI and before every deploy.\nexec pnpm -s quality:fast\n';
   out['.jscpd.json'] = json({ minTokens: 50, minLines: 5, format: ['typescript', 'tsx'], ignore: ['**/node_modules/**', '**/dist/**', '**/*.test.ts', '**/test/**', '**/.stryker-tmp/**', '**/reports/**'], reporters: ['console', 'json'], output: 'reports/jscpd', absolute: false, gitignore: true });
   out['eslint.config.js'] = `// Code health limits. A file over a limit is listed in quality/baseline.json and may only shrink.
@@ -445,6 +446,7 @@ export default async function create(args) {
     writeFileSync(full, text);
   }
   chmodSync(join(dir, '.githooks/pre-commit'), 0o755);
+  chmodSync(join(dir, '.githooks/commit-msg'), 0o755);
   const say = (m) => (a.prompts ? a.prompts.log.step(m) : console.log(`• ${m}`));
   say(`${Object.keys(all).length} files written in ${dir}`);
   if (!existsSync(join(dir, '.git'))) run(dir, 'git', ['init', '-q', '-b', 'main']);

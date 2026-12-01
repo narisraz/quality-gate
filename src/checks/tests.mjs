@@ -3,10 +3,13 @@
  * or a rule file (config `tests.pattern`) — the senior habit: write the test first. Pure refactors say so with a
  * commit trailer `No-test-change: <why>`; they pass but are listed, so a human sees every one.
  *
- * Before a commit (`--staged`, used by `check --fast`): the staged files. Otherwise: every commit since the
+ * Before a commit (`--staged`, used by `check --fast`): the staged files. A pre-commit hook cannot read the message: with a
+ * `.githooks/commit-msg` hook running `quality-gate tests --message-file "$1"`, the trailer is read there instead. Otherwise: every commit since the
  * main branch (or since QUALITY_GATE_SINCE, for CI). Without a git checkout (some build hosts) the check is skipped.
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 const TRAILER = /^No-test-change:\s*(.+)$/im;
 
@@ -23,8 +26,13 @@ export default function tests(cfg, { args = [], fast } = {}) {
 
   let changes;
   try {
-    if (fast || args.includes('--staged')) {
-      changes = [{ id: 'staged changes', files: lines(git('diff', '--cached', '--name-only', '--diff-filter=ACMR')), message: '' }];
+    const messageFile = args.includes('--message-file') ? args[args.indexOf('--message-file') + 1] : null;
+    if (!messageFile && fast && existsSync(join(cfg.root, '.githooks/commit-msg'))) {
+      console.log('Tests with changes: checked with the commit message (commit-msg hook).');
+      return true;
+    }
+    if (messageFile || fast || args.includes('--staged')) {
+      changes = [{ id: 'staged changes', files: lines(git('diff', '--cached', '--name-only', '--diff-filter=ACMR')), message: messageFile ? readFileSync(resolve(cfg.root, messageFile), 'utf8') : '' }];
     } else {
       // CI on the main branch sets QUALITY_GATE_SINCE to the commit before the push.
       const base = process.env.QUALITY_GATE_SINCE || cfg.mainBranch;
