@@ -1,5 +1,7 @@
 # quality-gate
 
+Site and documentation: https://narisraz.github.io/quality-gate/
+
 Code is now written fast, mostly by AI. Nobody can read all of it, so trust has to come from checks a machine
 runs every time, and from one human step: validating the business rules. `quality-gate` is that set of checks,
 behind one command you put in front of every commit and every deploy.
