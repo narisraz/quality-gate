@@ -168,19 +168,36 @@ export function contextGraph(cfg, arch, files) {
 function scan(cfg, arch, files) {
   const found = new Map();
   const edges = new Map();
+  const imports = new Map();
   for (const file of files) {
     const p = placeOf(arch, file);
     if (!p) continue;
-    if (p.problem) { found.set(`place @ ${file}`, `rule 9: ${p.problem}`); continue; }
     const sf = parse(cfg.root, file);
-    for (const spec of importsOf(sf)) {
-      const target = resolveImport(arch, cfg.root, file, spec);
+    const targets = importsOf(sf).map((spec) => ({ spec, target: resolveImport(arch, cfg.root, file, spec) }));
+    imports.set(file, targets);
+    if (p.problem) { found.set(`place @ ${file}`, `rule 9: ${p.problem}`); continue; }
+    for (const { spec, target } of targets) {
       const t = target ? placeOf(arch, target) : null;
       const why = importProblem(arch, p, spec, target, t);
       if (why) found.set(`import ${spec} @ ${file}`, `${file}: ${why}`);
-      if (p.context && t?.context && t.context !== p.context && t.kind === 'context' && p.kind === 'context') edges.set(`${p.context}\t${t.context}`, `${file} → ${spec}`);
     }
     if (p.kind === 'context' || p.kind === 'shared') for (const why of oneTypePerFile(file, sf)) found.set(`type ${why.split(' exports ')[1].split(/[ :]/)[0]} @ ${file}`, why);
+  }
+  // Context to context, directly or through files that belong to no context (not yet placed, root files).
+  for (const [file, targets] of imports) {
+    const p = placeOf(arch, file);
+    if (p?.kind !== 'context') continue;
+    const seen = new Set([file]);
+    const walk = (list, via) => {
+      for (const { spec, target } of list) {
+        if (!target || seen.has(target)) continue;
+        seen.add(target);
+        const t = placeOf(arch, target);
+        if (t?.kind === 'context' && t.context !== p.context) { if (!edges.has(`${p.context}\t${t.context}`)) edges.set(`${p.context}\t${t.context}`, `${file} → ${[...via, spec].join(' → ')}`); }
+        else if (t && (t.problem || t.kind === 'root') && imports.has(target)) walk(imports.get(target), [...via, spec]);
+      }
+    };
+    walk(targets, []);
   }
   for (const cycle of cycles(edges)) found.set(`cycle ${cycle.join(' > ')}`, `rule 3: no cycle between contexts: ${cycle.join(' → ')} (${cycle.slice(0, -1).map((c, i) => edges.get(`${c}\t${cycle[i + 1]}`)).join('; ')})`);
   for (const ctx of arch.contexts) if (!existsSync(join(cfg.root, arch.domain, ctx, 'glossary.md'))) found.set(`glossary @ ${ctx}`, `rule 10: the context ${ctx} has no glossary: write ${arch.domain}/${ctx}/glossary.md (its words, validated like a rule)`);

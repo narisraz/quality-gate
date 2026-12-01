@@ -785,3 +785,12 @@ test('a refactor without a test passes the commit-msg hook when its message says
   assert.equal(gate(root, 'tests', '--message-file', 'msg').status, 0);
   assert.match(gate(root, 'check', '--fast').stdout, /checked with the commit message/, 'the pre-commit leaves it to commit-msg');
 });
+
+test('a cycle between contexts through a file not yet placed is still a cycle', () => {
+  const root = archProject({
+    'packages/domain/src/billing/index.ts': "import { rate } from '../vat';\nexport const issue = rate;\n",
+    'packages/domain/src/vat.ts': "import { book } from './accounting';\nexport const rate = book;\n",
+    'packages/domain/src/accounting/index.ts': "import { issue } from '../billing';\nexport const book = () => issue;\n",
+  });
+  archFails(root, /rule 3: no cycle between contexts: accounting → billing → accounting/);
+});
