@@ -9,7 +9,8 @@
  * A loop is a `for`, `while` or `do` statement, or the callback of an array method (`map`, `forEach`, `filter`…).
  * A search in a literal list or for a literal string is constant time and not counted, nor a `for` with a
  * literal bound, nor a list that comes with the item (a field of the loop variable). What counts as a database call is `loops.db`, a regular expression on the called expression.
- * Existing debt is recorded in known-loops.json (ratchet).
+ * `loops.paths` limits the check to the code that handles the input (an API, the domain), not the small lists of
+ * a screen. Existing debt is recorded in known-loops.json (ratchet).
  */
 import ts from 'typescript';
 import { indexed, parseFile, sourceFiles } from '../code-index.mjs';
@@ -138,7 +139,8 @@ export function costlyLoops(cfg, file, text) {
 
 export default async function loops(cfg, { args } = {}) {
   const found = new Map();
-  const files = sourceFiles(cfg);
+  const paths = cfg.loops.paths ?? cfg.sources;
+  const files = sourceFiles(cfg).filter((f) => paths.some((p) => f.startsWith(p.endsWith('/') ? p : `${p}/`)));
   // The database expression is part of the index key: changing it in the config reads every file again.
   for (const items of indexed(cfg, `loops ${cfg.loops.db}`, files, (file, text) => [...costlyLoops(cfg, file, text)]).values()) for (const [id, why] of items) found.set(id, why);
   const { fresh, known } = ratchet(cfg.statePath('known-loops.json'), found, args);

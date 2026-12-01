@@ -13,6 +13,7 @@
 | `tests` (opt-in) | a commit changes core code (`tests.core`) without changing a test or a rule; a pure refactor says `No-test-change: <why>` in its message and is listed |
 | `constants` (opt-in) | a new top-level constant with a bare value (a rate, a limit, a regex) appears outside the home of a declared knowledge entry |
 | `readable` (opt-in) | a new test a human cannot read at a glance: longer than `readable.maxLines` lines (15) or named by fewer than `readable.minWords` words (3); known tests in `known-unreadable-tests.json` (ratchet) |
+| `loops` (opt-in) | a new costly loop, whose cost grows faster than its input: a linear search (`includes`, `find`, `filter`…) or a second loop over a list inside a loop (O(n·m)), a database query awaited in a loop (N+1, `loops.db`), any other `await` in a loop (calls one after the other instead of `Promise.all`). A literal list, a list that comes with the item and a `for` with a literal bound are not counted; `loops.paths` keeps it to the code that handles the input (API, domain); known loops in `known-loops.json` (ratchet) |
 | `patterns` (opt-in) | the code breaks a structural rule of the project written for [ast-grep](https://ast-grep.github.io) (`sgconfig.yml` and its rule folders), e.g. a cast to a checked type outside the one function allowed to make it; a rule allows files with `ignores` |
 
 ## Ratchets

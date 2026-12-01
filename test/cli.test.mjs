@@ -1026,3 +1026,15 @@ test('loops: today\'s costly loops are frozen by init, a new one still fails', (
   assert.match(r.stderr, /src\/a\.ts:2 .*b\.indexOf/);
   assert.doesNotMatch(r.stderr, /b\.includes/);
 });
+
+test('loops: loops.paths limits the check to the code that handles the input, small lists on screens are left out', () => {
+  const root = project({
+    'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['loops'], loops: { paths: ['src/api'] } }),
+    'src/screen/list.ts': 'export const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));\n',
+    'src/api/join.ts': 'export const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));\n',
+  });
+  const r = gate(root, 'loops');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /src\/api\/join\.ts:1/);
+  assert.doesNotMatch(r.stderr, /screen/);
+});

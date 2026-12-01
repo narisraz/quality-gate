@@ -16,6 +16,7 @@
   "tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } },
   "constants": { "paths": ["packages/domain/src", "apps/api/src"] },
   "readable": { "maxLines": 15, "minWords": 3 },
+  "loops": { "paths": ["packages/domain/src", "apps/api/src"] },
   "size": { "maxModules": 3, "maxFiles": 15 },
   "live": { "url": "https://equipe-agents.fly.dev" },
   "docs": { "dir": "docs", "lang": "fr" },

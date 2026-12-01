@@ -33,8 +33,9 @@ export const DEFAULTS = {
   constants: { paths: null },
   /** `readable` check: a test is at most `maxLines` lines long and named by `minWords` words or more. */
   readable: { maxLines: 15, minWords: 3 },
-  /** `loops` check: what a database call looks like, a regular expression on the called expression (`this.pool.query`). */
-  loops: { db: '(^|\\.)(query|execute|sql|raw)$|(^|\\.)(prisma|db|pool|knex|tx|trx|client|supabase|repo|repository|\\w+Repository|\\w+Repo)\\.' },
+  /** `loops` check: the folders it reads (default: every source folder) and what a database call looks like,
+   *  a regular expression on the called expression (`this.pool.query`). */
+  loops: { paths: null, db: '(^|\\.)(query|execute|sql|raw)$|(^|\\.)(prisma|db|pool|knex|tx|trx|client|supabase|repo|repository|\\w+Repository|\\w+Repo)\\.' },
   size: { maxModules: 3, maxFiles: 15 },
   /** Documentation written as the work goes: the journal of each task, decisions, the map of the code. */
   docs: { dir: 'docs', lang: 'en', journal: true },
