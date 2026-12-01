@@ -958,3 +958,31 @@ test('reuse: a class method copied into another class under another name fails; 
   assert.equal(r.status, 1);
   assert.match(r.stderr, /same code under 2 names: Orders\.totalWithVat \(src\/orders\.ts:3\), Invoices\.amountDue \(src\/invoices\.ts:3\)|same code under 2 names: Invoices\.amountDue \(src\/invoices\.ts:3\), Orders\.totalWithVat \(src\/orders\.ts:3\)/);
 });
+
+const afterShell = (root) => spawnSync(process.execPath, [CLI, 'hook', 'after-shell'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'sed -i …' } }) });
+
+test('after-shell hook: a file written by a shell command goes through the same checks as an edit, once', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['src'], checks: ['reuse'] }), 'src/a.ts': 'export const double = (n: number) => n * 2;\n' });
+  const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+  git('init', '-q'); git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+  assert.equal(afterShell(root).status, 0, 'nothing changed: nothing to check');
+  writeFileSync(join(root, 'src/b.ts'), 'export const double = (x: number) => x + x;\n');
+  const r = afterShell(root);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /written by a shell command: src\/b\.ts[\s\S]*`double` is defined in 2 files/);
+  writeFileSync(join(root, 'notes.md'), 'not code\n');
+  assert.equal(afterShell(root).status, 2, 'the problem stays until it is fixed');
+  rmSync(join(root, 'src/b.ts'));
+  assert.equal(afterShell(root).status, 0);
+});
+
+test('after-shell hook: core code written by a shell command before the red is refused right away', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  const r = afterShell(root);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /src\/core\/add\.ts changed outside the editor[\s\S]*step "red"[\s\S]*git checkout -- /);
+});

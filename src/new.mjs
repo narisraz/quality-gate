@@ -224,7 +224,7 @@ module.exports = {
     hooks: {
       SessionStart: hook('session-start'),
       PreToolUse: [{ matcher: 'Edit|Write|MultiEdit', ...hook('before-edit')[0] }],
-      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit', ...hook('after-edit')[0] }],
+      PostToolUse: [{ matcher: 'Edit|Write|MultiEdit', ...hook('after-edit')[0] }, { matcher: 'Bash', ...hook('after-shell')[0] }],
       Stop: hook('stop'),
     },
   });

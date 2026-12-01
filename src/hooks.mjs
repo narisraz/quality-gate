@@ -6,12 +6,14 @@
  *   quality-gate hook after-edit      after each file written: runs the fast structural checks and, on a problem,
  *                                     exits 2 so Claude Code hands the message back to the model right away; hands
  *                                     the model the client's new remarks on the code (live view)
+ *   quality-gate hook after-shell     after each shell command (Bash): what it wrote goes through the same gate as an edit
+ *                                     (a shell write skips the edit hooks); exits 2 on a problem
  *   quality-gate hook stop            (Stop) keeps the model from stopping while a remark of the client has no reply
  */
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { routine } from './routine.mjs';
-import { beforeWrite, openRemarks, readTask, remarkLine, sendWrite, step, syncAnswers, syncRemarks, writeChecks } from './task.mjs';
+import { afterShell, beforeWrite, openRemarks, readTask, remarkLine, sendWrite, step, syncAnswers, syncRemarks, writeChecks } from './task.mjs';
 import { emit } from './live.mjs';
 
 export default async function hook(cfg, which) {
@@ -48,6 +50,16 @@ export default async function hook(cfg, which) {
     process.stderr.write(`quality-gate${where}:\n${failed.join('\n')}\nFix it now (import the existing code, or move the knowledge to its home) before going on.\n${told ? `\n${told}\n` : ''}`);
     process.exit(2);
   }
+  if (which === 'after-shell') {
+    const { refusals, checks, files } = await afterShell(cfg);
+    if (refusals.length) {
+      process.stderr.write(`quality-gate after a shell command:\n${refusals.join('\n')}\nUndo it (git checkout -- <file>), then write it again once the step allows it.\n`);
+      process.exit(2);
+    }
+    if (!checks.length) return true;
+    process.stderr.write(`quality-gate, files written by a shell command: ${files.join(', ') || 'see below'}\n${checks.join('\n')}\nFix it now (import the existing code, or move the knowledge to its home) before going on.\n`);
+    process.exit(2);
+  }
   if (which === 'stop') {
     const task = readTask(cfg);
     if (!task) return true;
@@ -57,5 +69,5 @@ export default async function hook(cfg, which) {
     console.log(JSON.stringify({ decision: 'block', reason: `The client commented your code on the live view and is waiting for your reply:\n${open.map((r) => `  ${remarkLine(r)}`).join('\n')}\nRead those lines, change the code if they ask, then answer each: npx quality-gate task reply <n> "<…>"` }));
     return true;
   }
-  throw new Error('Usage: quality-gate hook session-start | before-edit | after-edit | stop');
+  throw new Error('Usage: quality-gate hook session-start | before-edit | after-edit | after-shell | stop');
 }

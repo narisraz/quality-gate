@@ -110,6 +110,26 @@ export async function catchUp(cfg, task) {
   const checks = unseen.some((f) => isSource(cfg, f)) ? await writeChecks(cfg) : [];
   return { refusals, checks };
 }
+/**
+ * After a shell command (`hook after-shell`): what it wrote goes through the same gate as an edit. During a task,
+ * through catchUp (core code before a red is refused). Without a task, the source files changed since the last commit
+ * are checked when they differ from what the last shell command left, or while the last check still failed.
+ */
+export async function afterShell(cfg) {
+  const task = readTask(cfg);
+  if (task) return { ...(await catchUp(cfg, task)), files: [] };
+  const sources = changedFiles(cfg, 'HEAD').map((f) => f.file).filter((f) => isSource(cfg, f));
+  const key = sources.map((f) => `${f}:${contentSha(cfg, f)}`).join('|');
+  const file = join(cfg.root, '.quality', 'shell.json');
+  const last = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { key: '', failed: false };
+  if (key === last.key && !last.failed) return { refusals: [], checks: [], files: [] };
+  const checks = sources.length || last.failed ? await writeChecks(cfg) : [];
+  mkdirSync(join(cfg.root, '.quality'), { recursive: true });
+  if (!existsSync(join(cfg.root, '.quality', '.gitignore'))) writeFileSync(join(cfg.root, '.quality', '.gitignore'), '*\n');
+  writeFileSync(file, JSON.stringify({ key, failed: checks.length > 0 }));
+  return { refusals: [], checks, files: sources };
+}
+
 /** The production code a task changed (tests left out) and the modules it falls in: a task too big to check at a glance should have been split. */
 export function taskSize(cfg, task) {
   const files = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => isSource(cfg, f) && !isTestFile(cfg, f));
