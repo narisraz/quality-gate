@@ -5,6 +5,27 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
 import { run } from '../tools.mjs';
+import { stagedChanges } from '../ratchet.mjs';
+
+/**
+ * Baseline keys ("file::rule::name") moved along the staged changes: a renamed file keeps its entries,
+ * and an entry gone from a split file follows the same rule and name found in a file the commit adds.
+ */
+export function followMoves(baseline, found, { renames, left, added }) {
+  const next = {};
+  for (const [key, allowed] of Object.entries(baseline)) {
+    const [file, ...rest] = key.split('::');
+    next[[renames.get(file) ?? file, ...rest].join('::')] = allowed;
+  }
+  for (const key of Object.keys(next)) {
+    const [file, ...rest] = key.split('::');
+    if (found.has(key) || !left.has(file)) continue;
+    const what = rest.join('::');
+    const heir = [...found.keys()].find((k) => !(k in next) && added.has(k.split('::')[0]) && k.split('::').slice(1).join('::') === what);
+    if (heir) { next[heir] = next[key]; delete next[key]; }
+  }
+  return next;
+}
 
 export default function lint(cfg, { shrink, args = [] } = {}) {
   const BASELINE = cfg.statePath('baseline.json');
@@ -33,7 +54,12 @@ export default function lint(cfg, { shrink, args = [] } = {}) {
     writeFileSync(BASELINE, JSON.stringify(Object.fromEntries([...found].map(([k, v]) => [k, v.value]).sort()), null, 2) + '\n');
     console.log(`Baseline created: ${found.size} known items in ${cfg.stateRel('baseline.json')}.`);
   }
-  const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : {};
+  const recorded = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : {};
+  const baseline = Object.keys(recorded).length ? followMoves(recorded, found, stagedChanges(cfg.root)) : recorded;
+  if (Object.keys(baseline).some((k) => !(k in recorded))) {
+    writeFileSync(BASELINE, JSON.stringify(Object.fromEntries(Object.entries(baseline).sort()), null, 2) + '\n');
+    console.log(`Baseline: entries follow the moved or split files in ${cfg.stateRel('baseline.json')} (stage the file).`);
+  }
   const problems = [...hard];
   for (const [key, { value, where, message }] of found) {
     const allowed = baseline[key];

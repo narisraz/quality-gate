@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, posix, relative } from 'node:path';
 
 /** The staged changes of the repository that holds `dir` (repository-relative paths). */
-function stagedChanges(dir) {
+export function stagedChanges(dir) {
   const r = spawnSync('git', ['diff', '--cached', '-M', '--name-status', 'HEAD'], { cwd: dir, encoding: 'utf8' });
   const lines = r.status === 0 ? r.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
   return {

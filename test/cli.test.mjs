@@ -842,3 +842,13 @@ test('two contexts of the API that both import the domain package are not a cycl
   const r = gate(root, 'architecture');
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('the lint baseline follows a renamed file and a file split in the same commit, with the same values', async () => {
+  const { followMoves } = await import(new URL('../src/checks/lint.mjs', import.meta.url).href);
+  const baseline = { 'a.ts::complexity::f': 15, 'b.ts::max-lines::g': 80, 'c.ts::complexity::h': 13 };
+  const found = new Map([['moved/a.ts::complexity::f', {}], ['parts/g.ts::max-lines::g', {}], ['c.ts::complexity::h', {}]]);
+  const changes = { renames: new Map([['a.ts', 'moved/a.ts']]), left: new Set(['moved/a.ts', 'b.ts']), added: new Set(['moved/a.ts', 'parts/g.ts']) };
+  assert.deepEqual(followMoves(baseline, found, changes), { 'moved/a.ts::complexity::f': 15, 'parts/g.ts::max-lines::g': 80, 'c.ts::complexity::h': 13 });
+  const untouched = { renames: new Map(), left: new Set(), added: new Set(['parts/g.ts']) };
+  assert.deepEqual(followMoves(baseline, found, untouched), baseline, 'a file still in place keeps its own entries');
+});
