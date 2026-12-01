@@ -805,3 +805,15 @@ test('a cycle between contexts through a file not yet placed is still a cycle', 
   });
   archFails(root, /rule 3: no cycle between contexts: accounting → billing → accounting/);
 });
+
+test('two contexts of the API that both import the domain package are not a cycle: its root index only re-exports', () => {
+  const root = archProject({
+    'packages/domain/src/index.ts': "export * from './billing';\nexport * from './accounting';\n",
+    'packages/domain/src/billing/index.ts': 'export const issue = 1;\n',
+    'packages/domain/src/accounting/index.ts': 'export const book = 2;\n',
+    'apps/api/src/billing/application/list-invoices.ts': "import { issue } from '@acme/domain';\nexport const list = issue;\n",
+    'apps/api/src/accounting/infrastructure/booked-sale.ts': "import { book } from '@acme/domain';\nexport const sale = book;\n",
+  });
+  const r = gate(root, 'architecture');
+  assert.equal(r.status, 0, r.stderr);
+});

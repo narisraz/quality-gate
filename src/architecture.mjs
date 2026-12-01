@@ -184,13 +184,15 @@ function scan(cfg, arch, files) {
     if (p.kind === 'context' || p.kind === 'shared') for (const why of oneTypePerFile(file, sf)) found.set(`type ${why.split(' exports ')[1].split(/[ :]/)[0]} @ ${file}`, why);
   }
   // Context to context, directly or through files that belong to no context (not yet placed, root files).
+  // The root index of the domain only re-exports every context: going through it says nothing of what is used.
+  const barrel = `${arch.domain}/index.ts`;
   for (const [file, targets] of imports) {
     const p = placeOf(arch, file);
     if (p?.kind !== 'context') continue;
     const seen = new Set([file]);
     const walk = (list, via) => {
       for (const { spec, target } of list) {
-        if (!target || seen.has(target)) continue;
+        if (!target || seen.has(target) || target === barrel) continue;
         seen.add(target);
         const t = placeOf(arch, target);
         if (t?.kind === 'context' && t.context !== p.context) { if (!edges.has(`${p.context}\t${t.context}`)) edges.set(`${p.context}\t${t.context}`, `${file} → ${[...via, spec].join(' → ')}`); }
