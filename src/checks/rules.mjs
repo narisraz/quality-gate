@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { architectureOf } from '../architecture.mjs';
 
 export function ruleFiles(cfg) {
   const { root } = cfg;
@@ -19,11 +20,15 @@ export function ruleFiles(cfg) {
     const candidates = [join(dir, 'rules'), ...readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name, 'rules'))];
     return candidates.flatMap((r) => (existsSync(r) ? readdirSync(r).filter((f) => f.endsWith('.rule.test.ts')).map((f) => relative(root, join(r, f))) : []));
   });
-  return [...knowledge, ...rules].sort();
+  const arch = architectureOf(cfg);
+  const glossaries = arch ? arch.contexts.map((c) => join(arch.domain, c, 'glossary.md')).filter((f) => existsSync(join(root, f))) : [];
+  return [...knowledge, ...rules, ...glossaries].sort();
 }
 
 const sha = (cfg, file) => createHash('sha256').update(readFileSync(join(cfg.root, file))).digest('hex');
-export const ruleTitles = (cfg, file) => [...readFileSync(join(cfg.root, file), 'utf8').matchAll(/(?:rule|knowledge)\(\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
+export const ruleTitles = (cfg, file) => (file.endsWith('.md')
+  ? [readFileSync(join(cfg.root, file), 'utf8').match(/^#\s+(.+)$/m)?.[1] ?? file]
+  : [...readFileSync(join(cfg.root, file), 'utf8').matchAll(/(?:rule|knowledge)\(\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]));
 export const readLock = (cfg) => (existsSync(cfg.statePath('rules.lock.json')) ? JSON.parse(readFileSync(cfg.statePath('rules.lock.json'), 'utf8')) : {});
 export const fileSha = sha;
 

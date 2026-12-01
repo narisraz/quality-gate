@@ -583,6 +583,16 @@ test('new: a project with the domain, the apps asked for, the harness and its do
   assert.match(read('docs/decisions/0001-stack.md'), /apps\/api \(NestJS\)/);
   assert.equal(JSON.parse(read('apps/api/package.json')).dependencies['@ma-boutique/domain'], 'workspace:*');
   assert.throws(() => read('apps/web/package.json'), 'no web app when not asked');
+  assert.deepEqual(cfg.architecture.contexts, ['exemple']);
+  assert.ok(cfg.checks.includes('architecture') && cfg.fast.includes('architecture'));
+  for (const f of ['packages/domain/src/exemple/index.ts', 'packages/domain/src/exemple/glossary.md', 'apps/api/src/exemple/application/.gitkeep', 'apps/api/src/exemple/http/.gitkeep']) assert.ok(existsSync(join(root, f)), f);
+  const arch = gate(root, 'architecture');
+  assert.equal(arch.status, 0, arch.stderr);
+  const en = spawnSync(process.execPath, [CLI, 'new', 'shop-en', '--lang', 'fr', '--domain-lang', 'en', '--context', 'Billing', '--yes', '--no-install'], { cwd: parent, encoding: 'utf8' });
+  assert.equal(en.status, 0, en.stderr);
+  const enCfg = JSON.parse(readFileSync(join(parent, 'shop-en/quality.config.json'), 'utf8'));
+  assert.equal(enCfg.architecture.lang, 'en');
+  assert.deepEqual(enCfg.architecture.contexts, ['billing']);
   const again = spawnSync(process.execPath, [CLI, 'new', 'shop', '--yes', '--no-install'], { cwd: parent, encoding: 'utf8' });
   assert.equal(again.status, 2, 'never writes into a folder that is not empty');
 });
@@ -622,4 +632,143 @@ test('review: what the period delivered, from the journal, the lock, the decisio
   assert.ok(existsSync(join(root, 'docs/reviews/2026-11-30.md')));
   assert.equal(gate(root, 'skills').status, 0);
   assert.match(readFileSync(join(root, '.claude/skills/bilan/SKILL.md'), 'utf8'), /quality-gate review --json/);
+});
+
+// ---- Architecture by business context (DDD) ----
+const ARCH = {
+  domain: 'packages/domain/src', domainPackage: '@acme/domain', apps: ['apps/api/src', { path: 'apps/web/src', layers: [] }],
+  contexts: ['billing', 'accounting'], entries: ['assistant'], database: ['pg', 'db/pool'],
+};
+const GLOSSARIES = { 'packages/domain/src/billing/glossary.md': '# Billing\n\n- **Invoice**: what the customer owes.\n', 'packages/domain/src/accounting/glossary.md': '# Accounting\n\n- **Entry**: a balanced line set.\n' };
+function archProject(files, arch = ARCH) {
+  return project({ 'quality.config.json': JSON.stringify({ sources: ['packages', 'apps'], checks: ['architecture'], architecture: arch }), ...GLOSSARIES, ...files });
+}
+const archFails = (root, pattern) => { const r = gate(root, 'architecture'); assert.equal(r.status, 1, r.stdout); assert.match(r.stderr, pattern); };
+
+test('a project laid out by context, layer by layer, passes the architecture check', () => {
+  const root = archProject({
+    'packages/domain/src/billing/index.ts': "export { Invoice } from './model/invoice';\n",
+    'packages/domain/src/billing/model/invoice.ts': 'export interface Invoice { total: Total }\nexport interface Total { ttc: number }\n',
+    'packages/domain/src/accounting/index.ts': "import type { Invoice } from '../billing';\nexport const book = (i: Invoice) => i.total.ttc;\n",
+    'apps/api/src/billing/http/invoices.controller.ts': "import { IssueInvoice } from '../application/issue-invoice';\nexport class InvoicesController { constructor(private u: IssueInvoice) {} }\n",
+    'apps/api/src/billing/application/issue-invoice.ts': "import type { Invoice } from '@acme/domain';\nexport class IssueInvoice { run(i: Invoice) { return i; } }\n",
+    'apps/api/src/billing/infrastructure/pg-invoices.ts': "import { pool } from '../../platform/db/pool';\nexport class PgInvoices { q = pool; }\n",
+    'apps/api/src/platform/db/pool.ts': "import pg from 'pg';\nexport const pool = new pg.Pool();\n",
+    'apps/api/src/main.ts': "import { InvoicesController } from './billing/http/invoices.controller';\nexport const app = [InvoicesController];\n",
+    'apps/web/src/billing/invoice-page.tsx': 'export const InvoicePage = () => null;\n',
+  });
+  const r = gate(root, 'architecture');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('the domain is pure: it imports no package and nothing outside the domain', () => {
+  const root = archProject({ 'packages/domain/src/billing/model/invoice.ts': "import { pool } from 'pg';\nexport const x = pool;\n" });
+  archFails(root, /rule 1: the domain is pure.*pg/);
+});
+
+test('another context is entered only through its index', () => {
+  const root = archProject({
+    'packages/domain/src/billing/model/invoice.ts': 'export interface Invoice { n: number }\n',
+    'packages/domain/src/accounting/model/entry.ts': "import type { Invoice } from '../../billing/model/invoice';\nexport interface Entry { from: Invoice }\n",
+  });
+  archFails(root, /rule 2: the context billing is entered only through its index\.ts/);
+});
+
+test('a controller that queries the database through the project pool is refused', () => {
+  const root = archProject({
+    'apps/api/src/platform/db/pool.ts': 'export const pool = {};\n',
+    'apps/api/src/billing/http/invoices.controller.ts': "import { pool } from '../../platform/db/pool';\nexport class InvoicesController { q = pool; }\n",
+  });
+  archFails(root, /invoices\.controller\.ts: rule 7: only infrastructure\/ touches the database/);
+});
+
+test('http calls only application and application never uses infrastructure', () => {
+  const root = archProject({
+    'apps/api/src/billing/infrastructure/pg-invoices.ts': 'export class PgInvoices {}\n',
+    'apps/api/src/billing/http/invoices.controller.ts': "import { PgInvoices } from '../infrastructure/pg-invoices';\nexport class InvoicesController { r = PgInvoices; }\n",
+    'apps/api/src/billing/application/issue-invoice.ts': "import { PgInvoices } from '../infrastructure/pg-invoices';\nexport class IssueInvoice { r = PgInvoices; }\n",
+  });
+  archFails(root, /rule 5: http\/ calls only application\//);
+  archFails(root, /rule 6: application\/ uses the domain and its ports, never infrastructure\//);
+});
+
+test('an API context calls another only through its use cases, from an adapter', () => {
+  const files = { 'apps/api/src/accounting/application/book-sale.ts': 'export class BookSale {}\n' };
+  const ok = archProject({ ...files, 'apps/api/src/billing/infrastructure/ledger.ts': "import { BookSale } from '../../accounting/application/book-sale';\nexport class Ledger { u = BookSale; }\n" });
+  assert.equal(gate(ok, 'architecture').status, 0);
+  const bad = archProject({ ...files, 'apps/api/src/billing/application/issue-invoice.ts': "import { BookSale } from '../../accounting/application/book-sale';\nexport class IssueInvoice { u = BookSale; }\n" });
+  archFails(bad, /rule 8: a context calls accounting only through its use cases/);
+});
+
+test('two contexts that import each other form a cycle', () => {
+  const root = archProject({
+    'packages/domain/src/billing/index.ts': "import { book } from '../accounting';\nexport const issue = () => book;\n",
+    'packages/domain/src/accounting/index.ts': "import { issue } from '../billing';\nexport const book = () => issue;\n",
+  });
+  archFails(root, /rule 3: no cycle between contexts: accounting → billing → accounting/);
+});
+
+test('shared depends on no context', () => {
+  const root = archProject({
+    'packages/domain/src/billing/index.ts': 'export const issue = 1;\n',
+    'packages/domain/src/shared/money.ts': "import { issue } from '../billing';\nexport const m = issue;\n",
+  });
+  archFails(root, /rule 4: shared\/ depends on no context/);
+});
+
+test('a file outside a known context or layer is refused, and told where to go', () => {
+  const unknown = archProject({ 'packages/domain/src/invoicing/model/x.ts': 'export const x = 1;\n' });
+  archFails(unknown, /rule 9: .*"invoicing" is not a known context \(billing, accounting\)/);
+  const layer = archProject({ 'apps/api/src/billing/services/x.ts': 'export const x = 1;\n' });
+  archFails(layer, /"services" is not a layer of the context billing\. Put it in apps\/api\/src\/<context>\/\{application,infrastructure,http\}\//);
+});
+
+test('each context has a glossary, validated like a rule', () => {
+  const root = project({ 'quality.config.json': JSON.stringify({ sources: ['packages'], checks: ['architecture', 'rules'], architecture: ARCH }), 'packages/domain/src/billing/glossary.md': '# Billing\n' });
+  archFails(root, /rule 10: the context accounting has no glossary/);
+  assert.match(gate(root, 'rules').stdout, /Waiting for validation \(1\)\n {2}- Billing/);
+  assert.equal(gate(root, 'validate', 'packages/domain/src/billing/glossary.md', '--by', 'Ana').status, 0);
+  writeFileSync(join(root, 'packages/domain/src/billing/glossary.md'), '# Billing\n\n- **Invoice**: changed.\n');
+  assert.match(gate(root, 'rules').stderr, /glossary\.md changed after it was validated/);
+});
+
+test('one exported type per file, named after the file; a second only when the first uses it', () => {
+  const ok = archProject({ 'packages/domain/src/billing/events/invoice-issued.ts': 'export interface InvoiceIssued { totals: IssuedTotals }\nexport interface IssuedTotals { ttc: number }\n' });
+  assert.equal(gate(ok, 'architecture').status, 0, gate(ok, 'architecture').stderr);
+  const two = archProject({ 'packages/domain/src/billing/events/events.ts': 'export interface InvoiceIssued { n: number }\nexport interface InvoicePaid { n: number }\n' });
+  archFails(two, /rule 11: .*events\.ts exports InvoiceIssued, InvoicePaid: one type per file, named after the file \(Events\)/);
+  const unrelated = archProject({ 'packages/domain/src/billing/model/invoice.ts': 'export class Invoice { n = 1 }\nexport interface Customer { name: string }\n' });
+  archFails(unrelated, /rule 11: .*exports Customer next to Invoice, which does not use it/);
+});
+
+test('today\'s architecture debt is frozen by init, new debt still fails', () => {
+  const root = archProject({ 'apps/api/src/billing/http/a.controller.ts': "import { Pool } from 'pg';\nexport const a = Pool;\n" });
+  assert.equal(gate(root, 'architecture', '--init').status, 0);
+  assert.equal(gate(root, 'architecture').status, 0);
+  writeFileSync(join(root, 'apps/api/src/billing/http/b.controller.ts'), "import { Pool } from 'pg';\nexport const b = Pool;\n");
+  archFails(root, /b\.controller\.ts: rule 7/);
+});
+
+test('the edit hook refuses a new file outside the contexts and says where it goes', () => {
+  const root = archProject({});
+  const r = spawnSync(process.execPath, [CLI, 'hook', 'before-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, 'packages/domain/src/billing/helpers/x.ts') } }) });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /"helpers" is not a layer of the context billing\. Put it in packages\/domain\/src\/<context>\/\{model,events,ports\}\//);
+});
+
+test('task start shows the glossary of the context the request is about', () => {
+  const root = archProject({});
+  const r = gate(root, 'task', 'start', 'send the invoice by e-mail');
+  assert.match(r.stdout, /Context billing: use its words \(packages\/domain\/src\/billing\/glossary\.md\)\.\n# Billing/);
+  assert.doesNotMatch(r.stdout, /Context accounting/);
+});
+
+test('the map shows the business contexts and the arrows between them', () => {
+  const root = archProject({
+    'packages/domain/src/billing/index.ts': 'export const issue = 1;\n',
+    'packages/domain/src/accounting/index.ts': "import { issue } from '../billing';\nexport const book = issue;\n",
+  });
+  assert.equal(gate(root, 'map', '--write').status, 0);
+  const text = readFileSync(join(root, 'docs/architecture.md'), 'utf8');
+  assert.match(text, /## Business contexts and their dependencies[\s\S]*c_billing\["billing<br\/>1 file"\][\s\S]*c_accounting --> c_billing/);
 });

@@ -15,7 +15,7 @@ import { git } from './tdd.mjs';
 const LABELS = {
   en: {
     architecture: 'Architecture', generated: 'Generated from the code by `quality-gate map --write`: do not edit by hand.',
-    modules: 'Modules and their imports', files: 'files', oneFile: 'file', rules: 'Business rules', rule: 'Rule', file: 'File', status: 'Status',
+    contexts: 'Business contexts and their dependencies', modules: 'Modules and their imports', files: 'files', oneFile: 'file', rules: 'Business rules', rule: 'Rule', file: 'File', status: 'Status',
     validatedBy: 'validated by', notValidated: 'not validated yet', knowledge: 'Knowledge', entry: 'Entry', home: 'Home',
     decisions: 'Decisions', none: 'None yet.', sep: ': ',
     request: 'Request', acceptance: 'Acceptance (client)', kind: 'Kind', reused: 'Reused', questions: 'Questions to the client',
@@ -24,7 +24,7 @@ const LABELS = {
   },
   fr: {
     architecture: 'Architecture', generated: 'Généré depuis le code par `quality-gate map --write` : ne pas modifier à la main.',
-    modules: 'Modules et leurs imports', files: 'fichiers', oneFile: 'fichier', rules: 'Règles métier', rule: 'Règle', file: 'Fichier', status: 'État',
+    contexts: 'Contextes métier et leurs dépendances', modules: 'Modules et leurs imports', files: 'fichiers', oneFile: 'fichier', rules: 'Règles métier', rule: 'Règle', file: 'Fichier', status: 'État',
     validatedBy: 'validée par', notValidated: 'pas encore validée', knowledge: 'Savoirs', entry: 'Savoir', home: 'Maison',
     decisions: 'Décisions', none: 'Aucune pour l’instant.', sep: ' : ',
     request: 'Demande', acceptance: 'Critère d’acceptation (client)', kind: 'Type', reused: 'Réutilisé', questions: 'Questions au client',

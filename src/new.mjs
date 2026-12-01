@@ -2,7 +2,7 @@
  * A new project with everything from the first commit: a pnpm monorepo whose business rules live in one package,
  * the quality gate and its Claude Code harness, the documentation, the CI, and the live follow-up.
  *
- *   quality-gate new [folder] [--name <name>] [--web] [--api] [--lang fr|en] [--live <url>] [--yes] [--no-install]
+ *   quality-gate new [folder] [--name <name>] [--web] [--api] [--lang fr|en] [--domain-lang fr|en] [--context <name>] [--live <url>] [--yes] [--no-install]
  *   npm create @narisraz [folder]          (the same, through @narisraz/create)
  *
  * Without --yes it asks its questions in the terminal.
@@ -52,18 +52,23 @@ function flagsOf(args) {
     if (!a.startsWith('--')) { out._.push(a); continue; }
     const key = a.slice(2);
     if (key.startsWith('no-')) out[key.slice(3)] = false;
-    else if (['name', 'lang', 'live', 'repo'].includes(key)) out[key] = args[++i];
+    else if (['name', 'lang', 'live', 'repo', 'domain-lang', 'context'].includes(key)) out[key] = args[++i];
     else out[key] = true;
   }
   return out;
 }
 
+/** The first business context of a new project, in the language of its domain (renamed by the project). */
+const FIRST_CONTEXT = { fr: 'exemple', en: 'example' };
+
 /** The answers: from the flags, the rest asked in the terminal (or defaults with --yes). */
 async function answers(args) {
   const f = flagsOf(args);
   const folder = f._[0];
-  const defaults = { name: f.name ?? (folder ? basename(resolve(folder)) : 'mon-projet'), web: f.web ?? true, api: f.api ?? false, lang: f.lang ?? 'fr', live: f.live ?? '', repo: f.repo ?? '' };
-  if (f.yes || !process.stdin.isTTY) return { folder: folder ?? defaults.name, install: f.install !== false, ...defaults };
+  const lang0 = f.lang ?? 'fr';
+  const domain0 = f['domain-lang'] ?? lang0;
+  const defaults = { name: f.name ?? (folder ? basename(resolve(folder)) : 'mon-projet'), web: f.web ?? true, api: f.api ?? false, lang: lang0, domainLang: domain0, context: f.context ?? FIRST_CONTEXT[domain0] ?? FIRST_CONTEXT.en, live: f.live ?? '', repo: f.repo ?? '' };
+  if (f.yes || !process.stdin.isTTY) return { folder: folder ?? defaults.name, install: f.install !== false, ...defaults, context: slug(defaults.context) };
   const p = await import('@clack/prompts');
   const stop = (v) => { if (p.isCancel(v)) { p.cancel('Rien n’a été créé.'); process.exit(1); } return v; };
   p.intro('Nouveau projet : règles validées, TDD imposé, doc au fil de l’eau');
@@ -74,16 +79,19 @@ async function answers(args) {
     initialValues: [defaults.web && 'web', defaults.api && 'api'].filter(Boolean),
     required: false,
   }));
-  const lang = stop(await p.select({ message: 'Langue de la doc (journal, carte du code)', options: [{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }], initialValue: defaults.lang }));
+  const docLang = stop(await p.select({ message: 'Langue de la doc (journal, carte du code)', options: [{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }], initialValue: defaults.lang }));
+  const domainLang = stop(await p.select({ message: 'Langue du domaine (noms des contextes, des objets métier, des cas d’usage)', options: [{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }], initialValue: f['domain-lang'] ?? docLang }));
+  const context = stop(await p.text({ message: 'Premier contexte métier (un dossier par contexte, ex. facturation)', initialValue: f.context ?? FIRST_CONTEXT[domainLang], validate: (v) => (slug(v ?? '') ? undefined : 'Un nom avec au moins une lettre.') }));
   const repo = stop(await p.text({ message: 'Dépôt GitHub (propriétaire/nom), vide si pas encore', initialValue: defaults.repo, placeholder: 'narisraz/' + slug(name) }));
   const live = stop(await p.text({ message: 'Serveur du suivi en direct, vide pour s’en passer', initialValue: defaults.live, placeholder: 'https://equipe-agents.fly.dev' }));
-  return { folder: folder ?? slug(name), install: f.install !== false, name, web: parts.includes('web'), api: parts.includes('api'), lang, repo: repo ?? '', live: live ?? '', prompts: p };
+  return { folder: folder ?? slug(name), install: f.install !== false, name, web: parts.includes('web'), api: parts.includes('api'), lang: docLang, domainLang, context: slug(context), repo: repo ?? '', live: live ?? '', prompts: p };
 }
 
 export function files(a) {
   const id = slug(a.name);
   const scope = `@${id}`;
   const fr = a.lang === 'fr';
+  const ctx = a.context ?? FIRST_CONTEXT[a.domainLang ?? a.lang] ?? FIRST_CONTEXT.en;
   const core = ['packages/domain/src', ...(a.api ? ['apps/api/src'] : [])];
   const testFilters = ['--filter ' + scope + '/domain', ...(a.api ? ['--filter ' + scope + '/api'] : [])].join(' ');
   const out = {};
@@ -196,8 +204,16 @@ module.exports = {
       },
     },
     constants: { paths: core },
-    checks: ['rules', 'lint', 'deps', 'dup', 'reuse', 'knowledge', 'constants', 'readable', 'catalog', 'tests', 'map'],
-    fast: ['rules', 'lint', 'reuse', 'knowledge', 'constants', 'readable', 'catalog', 'tests'],
+    architecture: {
+      lang: a.domainLang ?? a.lang,
+      domain: 'packages/domain/src',
+      domainPackage: `${scope}/domain`,
+      apps: [...(a.api ? ['apps/api/src'] : []), ...(a.web ? [{ path: 'apps/web/src', layers: [] }] : [])],
+      contexts: [ctx],
+      entries: [],
+    },
+    checks: ['rules', 'lint', 'deps', 'architecture', 'dup', 'reuse', 'knowledge', 'constants', 'readable', 'catalog', 'tests', 'map'],
+    fast: ['rules', 'lint', 'architecture', 'reuse', 'knowledge', 'constants', 'readable', 'catalog', 'tests'],
     map: { depth: 3 },
     docs: { lang: a.lang },
     ...(a.live ? { live: { url: a.live } } : {}),
@@ -268,8 +284,9 @@ export default defineConfig({ test: { passWithNoTests: true, exclude: [...config
     tempDirName: '.stryker-tmp',
   });
   out['packages/domain/src/index.ts'] = fr
-    ? `// L'entrée publique du domaine : les applis n'importent que d'ici.\n// Chaque règle arrive par \`quality-gate task\` : règle écrite et validée, test rouge, code minimal.\nexport {};\n`
-    : `// The domain's public entry: the apps import only from here.\n// Each rule comes through \`quality-gate task\`: rule written and validated, red test, minimal code.\nexport {};\n`;
+    ? `// L'entrée publique du domaine : les applis n'importent que d'ici, chaque contexte y expose son index.ts.\n// Chaque règle arrive par \`quality-gate task\` : règle écrite et validée, test rouge, code minimal.\nexport * from './${ctx}';\n`
+    : `// The domain's public entry: the apps import only from here, each context exposes its index.ts.\n// Each rule comes through \`quality-gate task\`: rule written and validated, red test, minimal code.\nexport * from './${ctx}';\n`;
+  Object.assign(out, contextFiles(a, ctx, fr));
   out['packages/domain/rules/.gitkeep'] = '';
   out['knowledge/.gitkeep'] = '';
   out['docs/journal/.gitkeep'] = '';
@@ -281,6 +298,23 @@ export default defineConfig({ test: { passWithNoTests: true, exclude: [...config
   out['CLAUDE.md'] = claudeText(a, scope, fr);
   Object.assign(out, skillFiles(a.lang));
   out['README.md'] = readmeText(a, fr);
+  return out;
+}
+
+/** One business context in every part of the project: the domain (model, events, ports, glossary), the API layers, the web folder. */
+function contextFiles(a, ctx, fr) {
+  const d = `packages/domain/src/${ctx}`;
+  const out = {
+    [`${d}/index.ts`]: fr ? `// La face publique du contexte ${ctx} : les autres contextes et les applis n'importent que d'ici.\nexport {};\n` : `// The public face of the context ${ctx}: other contexts and the apps import only from here.\nexport {};\n`,
+    [`${d}/glossary.md`]: fr
+      ? `# Glossaire : ${ctx}\n\nLes mots de ce contexte, validés comme une règle (\`quality-gate validate ${d}/glossary.md --by <nom>\`). Le code les emploie tels quels.\n`
+      : `# Glossary: ${ctx}\n\nThe words of this context, validated like a rule (\`quality-gate validate ${d}/glossary.md --by <name>\`). The code uses them as they are.\n`,
+    [`${d}/model/.gitkeep`]: '', [`${d}/events/.gitkeep`]: '', [`${d}/ports/.gitkeep`]: '',
+    'packages/domain/src/shared/.gitkeep': '',
+  };
+  if (a.api) for (const layer of ['application', 'infrastructure', 'http']) out[`apps/api/src/${ctx}/${layer}/.gitkeep`] = '';
+  if (a.api) out['apps/api/src/platform/.gitkeep'] = '';
+  if (a.web) out[`apps/web/src/${ctx}/.gitkeep`] = '';
   return out;
 }
 
@@ -356,6 +390,7 @@ Répondre en français. Code technique en anglais ou en français, au choix du p
 
 ## Technique
 - \`packages/domain\` (${scope}/domain) est la seule source des règles métier ; les applis l'importent par son entrée publique.
+- Architecture par contexte métier (contrôle \`architecture\`, les hooks refusent un fichier mal rangé) : \`packages/domain/src/<contexte>/{model,events,ports}/\` + \`index.ts\` + \`glossary.md\`${a.api ? ', \`apps/api/src/<contexte>/{application,infrastructure,http}/\`' : ''} ; \`shared/\`${a.api ? ' et \`platform/\`' : ''} pour le reste. Un contexte n'entre dans un autre que par son \`index.ts\`${a.api ? ', ses cas d’usage ou un événement' : ''}. Un type exporté par fichier, nommé comme le fichier. Structure en anglais, mots du domaine en ${a.domainLang === 'en' ? 'anglais' : 'français'}.
 - Avant de pousser : \`pnpm verify\` (build, typecheck, tests, garde-fous, mutation).
 - Ne jamais inventer de chiffres affichés aux utilisateurs.
 
@@ -368,6 +403,7 @@ Répondre en français. Code technique en anglais ou en français, au choix du p
 
 ## Technical
 - \`packages/domain\` (${scope}/domain) is the only home of the business rules; the apps import its public entry.
+- Architecture by business context (\`architecture\` check, the hooks refuse a misplaced file): \`packages/domain/src/<context>/{model,events,ports}/\` + \`index.ts\` + \`glossary.md\`${a.api ? ', \`apps/api/src/<context>/{application,infrastructure,http}/\`' : ''}; \`shared/\`${a.api ? ' and \`platform/\`' : ''} for the rest. A context enters another only through its \`index.ts\`${a.api ? ', its use cases or an event' : ''}. One exported type per file, named after the file. Structure in English, domain words in ${a.domainLang === 'fr' ? 'French' : 'English'}.
 - Before pushing: \`pnpm verify\` (build, typecheck, tests, gates, mutation).
 - Never invent figures shown to users.
 

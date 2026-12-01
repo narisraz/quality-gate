@@ -46,6 +46,7 @@ import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, FULL, liveOf 
 import context from './context.mjs';
 import { nextStory, parseStories, PLAN_QUESTION, planOutcome, readPlan, savePlan, storyDelivered, YES } from './plan.mjs';
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
+import { architectureOf, glossariesFor, placeOf } from './architecture.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
@@ -179,8 +180,17 @@ export function beforeWrite(cfg, file) {
   if (rel.startsWith('.quality/')) return 'The task state is kept by quality-gate: use `quality-gate task …`, never edit .quality/ by hand.';
   if (rel === cfg.stateRel('rules.lock.json')) return 'Only a human validates rules (quality-gate validate … --by <name>, run by them).';
   if (!isSource(cfg, rel) && !rel.startsWith(`${cfg.knowledge}/`)) return null;
+  const arch = architectureOf(cfg);
+  const placed = arch && /\.tsx?$/.test(rel) && !isTestFile(cfg, rel) && !existsSync(file) ? placeOf(arch, rel) : null;
+  if (placed?.problem) return `a new file sits in a known context and layer (rule 9). ${placed.problem}`;
   const task = readTask(cfg);
   if (!task) return `No task started. ${step(cfg, null).next}`;
+  if (arch && /\/glossary\.md$/.test(rel)) {
+    if (task.kind === 'no-rule') return `The task was classified "no-rule" but ${rel} is a glossary, validated like a rule: classify it again (quality-gate task classify rule-change|new-rule …).`;
+    task.rulesWritten = true;
+    saveTask(cfg, task);
+    return null;
+  }
   if (isTestFile(cfg, rel) || rel.startsWith(`${cfg.knowledge}/`)) {
     const before = step(cfg, task);
     if (['question', 'acceptance', 'plan', 'split'].includes(before.name)) return `${rel} is a test and the task is at step "${before.name}": the client confirms what is asked before any test. ${before.next}`;
@@ -317,6 +327,8 @@ export default async function task(cfg, [sub, ...rest]) {
     if (!request) throw new Error('Usage: quality-gate task start "<the request in a few words>"');
     if (current && !story) throw new Error(`A task is already open in this folder: "${current.request}". Close it first (quality-gate task done), or, for a session working in parallel, use its own git worktree: git worktree add ../<name> -b <branch>`);
     await context(cfg, request);
+    const arch = architectureOf(cfg);
+    for (const g of arch ? glossariesFor(cfg, arch, request) : []) console.log(`\nContext ${g.context}: use its words (${g.file}).\n${g.text}`);
     const head = git(cfg, 'rev-parse', 'HEAD');
     const startedAt = new Date().toISOString();
     const base = head.status === 0 ? head.stdout.trim() : null;

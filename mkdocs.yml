@@ -31,6 +31,7 @@ nav:
   - Start a new project: new-project.md
   - Gate:
       - Checks: checks.md
+      - Architecture by context: contexts.md
       - Business rules: rules.md
       - Knowledge registry: knowledge.md
   - Routine:

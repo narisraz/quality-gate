@@ -40,6 +40,7 @@ It installs, records the empty baselines, writes the map and makes the first com
 | `rules` | a business rule a human validated changed, or a validation commit also touches other files |
 | `lint` | a new file, function or branch goes over the limits of your ESLint config, or a known one grows |
 | `deps` | a dependency breaks your `.dependency-cruiser.cjs` (layers, purity, cycles) |
+| `architecture` | a file breaks the architecture by business context (DDD): misplaced file, a context entered other than by its `index.ts`, a controller that queries the database, two types in one file… ([rules](https://narisraz.github.io/quality-gate/docs/contexts/)) |
 | `dup` | a new copy-paste between two files appears (jscpd) |
 | `reuse` | a function name is defined in a second file, or a function has the same shape as another one (names, literals and types blanked out) |
 | `knowledge` | a tell-tale sign of a registered piece of knowledge (a tax rate, a date format…) appears outside its home file |
