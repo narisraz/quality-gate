@@ -1079,3 +1079,23 @@ test('after-shell hook: code pulled from the remote during a task was not writte
   assert.equal(committed.status, 2);
   assert.match(committed.stderr, /src\/core\/add\.ts changed outside the editor/);
 });
+
+test('size: files, modules and dependencies pulled from the remote during a task do not count as its own', () => {
+  const root = tddProject();
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' });
+  const remote = mkdtempSync(join(tmpdir(), 'qg-remote-'));
+  git(remote, 'init', '-q', '--bare', '-b', 'main');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', '-q', 'origin', 'HEAD:main');
+  gate(root, 'task', 'start', 'rename nothing');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'nothing changes');
+  const other = mkdtempSync(join(tmpdir(), 'qg-other-'));
+  git(other, 'clone', '-q', remote, '.');
+  for (const m of ['billing', 'stock', 'users', 'mail']) { mkdirSync(join(other, 'src', m), { recursive: true }); writeFileSync(join(other, 'src', m, 'index.ts'), `export const ${m} = 1;\n`); }
+  writeFileSync(join(other, 'package.json'), JSON.stringify({ dependencies: { 'left-pad': '1.3.0' } }));
+  git(other, 'add', '-A'); git(other, 'commit', '-qm', 'four modules'); git(other, 'push', '-q', 'origin', 'HEAD:main');
+  const p = git(root, 'pull', '-q', '--no-rebase', 'origin', 'main'); assert.equal(p.status, 0, p.stderr);
+  const done = gate(root, 'task', 'done', '--refactored', 'nothing to refactor');
+  assert.doesNotMatch(done.stderr, /too big/);
+  assert.equal(done.status, 0, done.stderr);
+});

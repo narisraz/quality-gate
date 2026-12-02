@@ -64,11 +64,12 @@ function dependencies(read) {
 const packageFiles = (cfg) => (git(cfg, 'ls-files', '--cached', '--others', '--exclude-standard', 'package.json', '**/package.json').stdout ?? '').split('\n').filter(Boolean);
 
 /** What the task changed in the structure: new modules (since its start) and new dependencies (since its base). */
-export function structureChanges(cfg, task, modulesNow) {
+export function structureChanges(cfg, task, modulesNow, pulledTips = []) {
   const changes = modulesNow.filter((m) => task.modules && !task.modules.includes(m)).map((m) => `new module ${m}`);
   if (task.base) {
     const files = packageFiles(cfg);
-    const before = dependencies(files.map((f) => [f, git(cfg, 'show', `${task.base}:${f}`).stdout ?? '']));
+    // What a pull brought from other sessions was there before, as the base was.
+    const before = new Set([task.base, ...pulledTips].flatMap((c) => [...dependencies(files.map((f) => [f, git(cfg, 'show', `${c}:${f}`).stdout ?? '']))]));
     const now = dependencies(files.map((f) => [f, readFileSync(join(cfg.root, f), 'utf8')]));
     for (const d of now) if (!before.has(d)) changes.push(`new dependency ${d.split(' ')[1]} (${d.split(' ')[0]})`);
   }

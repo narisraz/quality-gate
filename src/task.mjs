@@ -85,7 +85,7 @@ const contentSha = (cfg, f) => (existsSync(join(cfg.root, f)) ? createHash('sha2
 export async function sendWrite(cfg, task, rel) {
   task.shas = { ...(task.shas ?? {}), [rel]: contentSha(cfg, rel) };
   saveTask(cfg, task);
-  await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), full: fileDiff(cfg, task.base, rel, FULL), files: changedFiles(cfg, task.base), data: { test: isTestFile(cfg, rel) } });
+  await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), full: fileDiff(cfg, task.base, rel, FULL), files: taskFiles(cfg, task), data: { test: isTestFile(cfg, rel) } });
 }
 
 /**
@@ -96,10 +96,10 @@ export async function sendWrite(cfg, task, rel) {
 export async function catchUp(cfg, task) {
   // A task started before this check has no record of what was seen: take the folder as it is now as seen.
   if (!task.shas) { task.shas = Object.fromEntries(changedFiles(cfg, task.base).map((f) => [f.file, contentSha(cfg, f.file)])); saveTask(cfg, task); return { refusals: [], checks: [] }; }
-  const changed = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
+  const changed = taskFiles(cfg, task).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
   // Code the task already wrote but whose content was never recorded (a task from before this check): taken as seen.
   for (const f of changed) if (!(f in task.shas) && task.coreWritten?.includes(f)) task.shas[f] = contentSha(cfg, f);
-  const unseen = changed.filter((f) => contentSha(cfg, f) !== task.shas[f] && !pulled(cfg, task.base, f));
+  const unseen = changed.filter((f) => contentSha(cfg, f) !== task.shas[f]);
   const refusals = [];
   for (const f of unseen) {
     const refused = isSource(cfg, f) ? beforeWrite(cfg, join(cfg.root, f)) : null;
@@ -114,6 +114,16 @@ export async function catchUp(cfg, task) {
  * A file as another session pushed it: unchanged since HEAD, and the last commit that changed it since the task began
  * is on a remote branch (a pull or a merge brought it). A commit made here and not pushed is still the task's own write.
  */
+/** The files this task changed since it began: what a pull or a merge brought from other sessions left out. */
+function taskFiles(cfg, task) {
+  return changedFiles(cfg, task.base).filter((f) => !pulled(cfg, task.base, f.file));
+}
+/** The commits a pull or a merge brought since the task began: where HEAD meets each remote branch, past the base. */
+function pulledTips(cfg, base) {
+  const refs = git(cfg, 'for-each-ref', '--format=%(refname)', 'refs/remotes').stdout.split('\n').filter(Boolean);
+  const tips = refs.map((r) => git(cfg, 'merge-base', 'HEAD', r).stdout.trim()).filter(Boolean);
+  return [...new Set(tips)].filter((c) => c !== base && git(cfg, 'merge-base', '--is-ancestor', base, c).status === 0);
+}
 function pulled(cfg, base, file) {
   if (git(cfg, 'diff', '--quiet', 'HEAD', '--', file).status !== 0) return false;
   const last = git(cfg, 'log', '-1', '--format=%H', `${base}..HEAD`, '--', file).stdout.trim();
@@ -141,7 +151,7 @@ export async function afterShell(cfg) {
 
 /** The production code a task changed (tests left out) and the modules it falls in: a task too big to check at a glance should have been split. */
 export function taskSize(cfg, task) {
-  const files = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => isSource(cfg, f) && !isTestFile(cfg, f));
+  const files = taskFiles(cfg, task).map((f) => f.file).filter((f) => isSource(cfg, f) && !isTestFile(cfg, f));
   return { files, modules: [...new Set(files.map((f) => moduleOf(cfg, f)))].sort() };
 }
 function tooBig(cfg, { files, modules }) {
@@ -520,13 +530,15 @@ export default async function task(cfg, [sub, ...rest]) {
     if (big && !whyNotSplit) throw new Error(`This task is too big for the client to check at a glance: ${sizeLine(size)} (at most ${cfg.size.maxModules} modules and ${cfg.size.maxFiles} files): ${size.modules.join(', ')}. Next time, split the request into small stories first: quality-gate task plan. To close this one, say why it could not be split: --why-not-split "<…>".`);
     if (big) current.notSplit = `${sizeLine(size)}: ${whyNotSplit}`;
     const newDecisions = decisionFiles(cfg).filter((f) => !(current.decisions ?? []).includes(f));
-    const changes = structureChanges(cfg, current, moduleGraph(cfg).modules.map(([m]) => m));
+    const touched = new Set(taskFiles(cfg, current).map((f) => moduleOf(cfg, f.file)));
+    const modulesNow = moduleGraph(cfg).modules.map(([m]) => m).filter((m) => (current.modules ?? []).includes(m) || touched.has(m));
+    const changes = structureChanges(cfg, current, modulesNow, pulledTips(cfg, current.base));
     if (changes.length && !newDecisions.length) throw new Error(`This task changes the structure (${changes.join('; ')}). Record why so the next developer knows: quality-gate decision "<title>", fill it in, then close again.`);
     await refreshGenerated(cfg);
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
     const next = storyDelivered(cfg, current);
-    await emit(cfg, current, { type: 'done', text: refactored, files: changedFiles(cfg, current.base), data: { journal, decisions: newDecisions } });
+    await emit(cfg, current, { type: 'done', text: refactored, files: taskFiles(cfg, current), data: { journal, decisions: newDecisions } });
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
       `Task closed: ${current.request}`,
