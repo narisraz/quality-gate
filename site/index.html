@@ -17,7 +17,7 @@
   --ground: #E4E6E1; --slab: #F2F3EF; --ink: #121412; --ink-2: #4A4F48; --rule: #C3C7BE;
   --amber: #F2B705; --amber-ink: #121412; --stop: #C7321F; --go: #1E7A44;
   --ticket: #FBFBF7; --ticket-line: #D6D8CF;
-  --term: #121412; --term-fg: #E4E6E1; --term-dim: #8A9087;
+  --term: #121412; --term-fg: #E4E6E1; --term-dim: #8A9087; --term-no: #FF7A66; --term-ok: #5DD493;
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
   --body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "Martian Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -201,6 +201,87 @@ footer .wrap div { display: flex; gap: var(--s5); flex-wrap: wrap; }
   html { scroll-behavior: auto; }
   .barrier .arm, .barrier .lamp-stop, .barrier .lamp-go { animation: none; }
 }
+
+/* decision loop: a write passes the posts one by one, then goes in, goes back with the reason, or waits for a person */
+/* scenario picker */
+#loop .pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin: var(--s7) 0 var(--s5); }
+#loop .pick button { font: 700 12px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink); background: transparent; border: 2px solid var(--ink); padding: var(--s3) var(--s4); cursor: pointer; white-space: nowrap; text-align: left; display: flex; gap: var(--s3); align-items: center; min-width: 0; }
+#loop .pick button span { color: var(--ink-2); font-weight: 500; }
+#loop .pick button[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+#loop .pick button[aria-pressed="true"] span { color: var(--amber); }
+@media (max-width: 760px) { #loop .pick { grid-template-columns: repeat(2, minmax(0, 1fr)); } #loop .pick button { padding: var(--s3); gap: var(--s2); } }
+
+/* the loop */
+#loop .loop { display: grid; grid-template-columns: minmax(0, 1.15fr) 48px minmax(0, 0.8fr) 48px minmax(0, 1fr); align-items: stretch; }
+#loop .col { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+#loop .col > .lbl { font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); display: flex; justify-content: space-between; gap: var(--s3); white-space: nowrap; }
+#loop .col > .lbl em { font-style: normal; color: var(--ink); }
+#loop .link { position: relative; }
+#loop .link::before { content: ""; position: absolute; top: 50%; left: var(--s2); right: var(--s3); height: 3px; background: var(--rule); transition: background .2s; }
+#loop .link::after { content: ""; position: absolute; top: calc(50% - 6px); right: var(--s2); border: 7px solid transparent; border-left: 9px solid var(--rule); border-right: 0; transition: border-color .2s; }
+#loop .link.on::before { background: var(--amber); }
+#loop .link.on::after { border-left-color: var(--amber); }
+
+/* proposed write: the agent's terminal */
+#loop .term { background: var(--term); color: var(--term-fg); font: 400 12px/1.7 var(--mono); border-top: 6px solid var(--amber); flex: 1; display: flex; flex-direction: column; min-width: 0; transition: border-color .2s; }
+#loop .term.back { border-top-color: var(--stop); }
+#loop .term .head { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s4); color: var(--term-dim); border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+#loop .term pre { margin: 0; padding: var(--s4); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; flex: 1; }
+#loop .term .dim { color: var(--term-dim); } #loop .term .no { color: var(--term-no); font-weight: 700; } #loop .term .ok { color: var(--term-ok); font-weight: 700; } #loop .term .k { color: var(--amber); }
+#loop .term .del { color: var(--term-no); } #loop .term .add { color: var(--term-ok); }
+
+/* gate posts */
+#loop .posts { list-style: none; margin: 0; padding: 0; background: var(--ticket); border: 1px solid var(--ticket-line); flex: 1; }
+#loop .posts li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px dashed var(--ticket-line); font: 500 13px/1 var(--mono); position: relative; transition: background .2s; }
+#loop .posts li:last-child { border-bottom: 0; }
+#loop .posts li.scan { background: color-mix(in srgb, var(--amber) 22%, transparent); }
+#loop .st { font: 700 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.05em; padding: 5px 8px; border: 1px solid var(--rule); color: var(--ink-2); min-width: 52px; text-align: center; white-space: nowrap; }
+#loop .st.pass { background: var(--go); border-color: var(--go); color: #fff; }
+#loop .st.fail { background: var(--stop); border-color: var(--stop); color: #fff; }
+#loop .st.ask { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
+:root[data-theme="dark"] #loop .st.pass, :root[data-theme="dark"] #loop .st.fail { color: var(--term); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #loop .st.pass, :root:not([data-theme="light"]) #loop .st.fail { color: var(--term); } }
+
+/* exits */
+#loop .exits { display: flex; flex-direction: column; gap: var(--s2); flex: 1; }
+#loop .exit { border: 2px solid var(--rule); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); opacity: 0.55; transition: opacity .2s, border-color .2s, background .2s; min-width: 0; flex: 1; }
+#loop .exit h3 { margin: 0; font: 700 22px/1 var(--display); text-transform: uppercase; letter-spacing: 0.01em; display: flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+#loop .exit h3 i { width: 12px; height: 12px; border-radius: 50%; background: var(--rule); flex: none; }
+#loop .exit p { margin: 0; font: 400 12px/1.6 var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
+#loop .exit.on { opacity: 1; background: var(--ticket); }
+#loop .exit.go.on { border-color: var(--go); } #loop .exit.go.on h3 i { background: var(--go); }
+#loop .exit.back.on { border-color: var(--stop); } #loop .exit.back.on h3 i { background: var(--stop); }
+#loop .exit.you.on { border-color: var(--amber); } #loop .exit.you.on h3 i { background: var(--amber); }
+#loop .exit .acts { display: flex; gap: var(--s2); flex-wrap: wrap; }
+#loop .exit .acts button { font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; padding: 10px 12px; border: 2px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+#loop .exit .acts button.yes { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
+#loop .exit .acts button:disabled { cursor: default; opacity: 0.45; }
+
+/* return lane */
+#loop .lane { grid-column: 1 / -1; margin-top: var(--s4); display: flex; align-items: center; gap: var(--s3); font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-2); white-space: nowrap; }
+#loop .lane .track { flex: 1; height: 3px; background: repeating-linear-gradient(90deg, var(--rule) 0 10px, transparent 10px 16px); position: relative; }
+#loop .lane .track::before { content: ""; position: absolute; left: -2px; top: -6px; border: 7px solid transparent; border-right: 9px solid var(--rule); border-left: 0; }
+#loop .lane.on { color: var(--stop); }
+#loop .lane.on .track { background: repeating-linear-gradient(90deg, var(--stop) 0 10px, transparent 10px 16px); background-size: 32px 3px; animation: back 0.6s linear infinite; }
+#loop .lane.on .track::before { border-right-color: var(--stop); }
+@keyframes back { to { background-position: -32px 0; } }
+
+#loop .foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); margin-top: var(--s5); flex-wrap: wrap; }
+#loop .tally { font: 500 12px/1.4 var(--mono); color: var(--ink-2); white-space: nowrap; }
+#loop .tally b { color: var(--ink); }
+#loop .btn { display: inline-flex; align-items: center; padding: 14px 20px; font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; text-decoration: none; white-space: nowrap; border: 2px solid var(--ink); background: var(--ink); color: var(--ground); cursor: pointer; }
+
+@media (max-width: 900px) {
+#loop .loop { grid-template-columns: minmax(0, 1fr); }
+#loop .link { height: 32px; }
+#loop .link::before { top: var(--s1); bottom: var(--s3); left: calc(50% - 1.5px); right: auto; width: 3px; height: auto; }
+#loop .link::after { top: auto; bottom: var(--s1); left: calc(50% - 7px); right: auto; border: 7px solid transparent; border-top: 9px solid var(--rule); border-bottom: 0; }
+#loop .link.on::after { border-left-color: transparent; border-top-color: var(--amber); }
+#loop .exits { flex-direction: column; }
+#loop .lane { margin-top: var(--s5); }
+}
+@media (prefers-reduced-motion: reduce) { #loop .lane.on .track { animation: none; } #loop * { transition: none !important; } }
+
 </style>
 </head>
 <body>
@@ -209,6 +290,7 @@ footer .wrap div { display: flex; gap: var(--s5); flex-wrap: wrap; }
   <div class="wrap">
     <a class="brand" href="#top"><i aria-hidden="true"></i>quality-gate</a>
     <nav class="links" aria-label="Sections">
+      <a href="#loop">How it decides</a>
       <a href="#routine">Routine</a>
       <a href="#checks">Checks</a>
       <a href="#proof">Results</a>
@@ -270,9 +352,51 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     </div>
   </section>
 
-  <section class="part alt" id="routine">
+  <section class="part alt" id="loop"><div class="wrap">
+  <div class="eyebrow"><b>01</b>How it decides</div>
+  <h2>The agent proposes. The gate decides.</h2>
+  <p class="intro">Every write meets the same posts. Code that passes goes in. Code that fails goes back to the agent with the reason, and the agent fixes it. A rule a human validated never changes without that human.</p>
+
+  <div class="pick" role="group" aria-label="Scenario">
+    <button id="sc-tdd" data-s="tdd" aria-pressed="true"><span>A</span>No test yet</button>
+    <button id="sc-loops" data-s="loops" aria-pressed="false"><span>B</span>Search in a loop</button>
+    <button id="sc-know" data-s="know" aria-pressed="false"><span>C</span>Copied tax rate</button>
+    <button id="sc-rule" data-s="rule" aria-pressed="false"><span>D</span>A rule changes</button>
+  </div>
+
+  <div class="loop">
+    <div class="col">
+      <div class="lbl">The agent writes <em id="attempt">Attempt 1</em></div>
+      <div class="term" id="term"><div class="head"><span>claude code</span><span id="file">packages/domain</span></div><pre id="code"></pre></div>
+    </div>
+    <div class="link" id="l1"></div>
+    <div class="col">
+      <div class="lbl">quality-gate <em id="count">0 / 7</em></div>
+      <ul class="posts" id="posts"></ul>
+    </div>
+    <div class="link" id="l2"></div>
+    <div class="col">
+      <div class="lbl">Exit</div>
+      <div class="exits">
+        <div class="exit go" id="x-go"><h3><i></i>Goes in</h3><p id="go-t">Committed when every post passes.</p></div>
+        <div class="exit back" id="x-back"><h3><i></i>Back to the agent</h3><p id="back-t">Refused, with the reason and what to do instead.</p></div>
+        <div class="exit you" id="x-you"><h3><i></i>Waits for you</h3><p id="you-t">A validated rule changed. Only a person can let it through.</p>
+          <div class="acts"><button class="yes" id="b-validate" disabled>Validate</button><button id="b-revert" disabled>Revert</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="lane" id="lane"><span>Attempt 2 starts from the reason</span><div class="track"></div></div>
+  </div>
+
+  <div class="foot">
+    <div class="tally" id="tally">Scenario A · <b>running</b></div>
+    <button class="btn solid" id="replay">Replay</button>
+  </div>
+</div></section>
+
+  <section class="part" id="routine">
     <div class="wrap">
-      <div class="eyebrow"><b>01</b>The routine</div>
+      <div class="eyebrow"><b>02</b>The routine</div>
       <h2>Eight gates. The agent passes each one.</h2>
       <p class="intro">The agent is the developer; whoever launches it is the client. Before each file the agent writes, a hook checks the current step and refuses the one it skips, with what to do instead.</p>
       <ol class="road">
@@ -289,11 +413,11 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     </div>
   </section>
 
-  <section class="part" id="checks">
+  <section class="part alt" id="checks">
     <div class="wrap">
       <div class="ticketrow">
         <div>
-          <div class="eyebrow"><b>02</b>One command</div>
+          <div class="eyebrow"><b>03</b>One command</div>
           <h2>Inspected at every commit and deploy.</h2>
           <div class="ratchet">
             <p>On an existing project, <code>quality-gate init</code> records today's debt once. Every check is then a ratchet: the debt may only shrink, and new code cannot be worse than existing code. Nothing needs fixing on day one.</p>
@@ -323,9 +447,9 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     </div>
   </section>
 
-  <section class="part alt" id="proof">
+  <section class="part" id="proof">
     <div class="wrap">
-      <div class="eyebrow"><b>03</b>On real projects</div>
+      <div class="eyebrow"><b>04</b>On real projects</div>
       <h2>What it caught and measured.</h2>
       <p class="intro">Two products in production run behind quality-gate today: a bookkeeping assistant for small businesses, built with it from the start, and a booking app whose existing code was put behind the gate.</p>
       <div class="figs">
@@ -344,9 +468,9 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     </div>
   </section>
 
-  <section class="part" id="live">
+  <section class="part alt" id="live">
     <div class="wrap">
-      <div class="eyebrow"><b>04</b>Pair programming</div>
+      <div class="eyebrow"><b>05</b>Pair programming</div>
       <h2>Watch the agent. Answer from your screen.</h2>
       <p class="intro">Each step and each file written reach a follow-up page served by <a href="https://equipe-agents.fly.dev/suivi">equipe-agents</a>, with the diff since the task started. One token serves all your repositories; sessions in the cloud or on your own machine stay apart.</p>
       <div class="liverow">
@@ -366,9 +490,9 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
     </div>
   </section>
 
-  <section class="part alt" id="docs">
+  <section class="part" id="docs">
     <div class="wrap">
-      <div class="eyebrow"><b>05</b>No bus factor</div>
+      <div class="eyebrow"><b>06</b>No bus factor</div>
       <h2>Documentation written as the work goes.</h2>
       <div class="signs">
         <div><h3>Journal</h3><p>One page per task: the request, the client's criterion, what was reused, questions, tests, code and refactor.</p><span class="path">docs/journal/</span></div>
@@ -381,7 +505,7 @@ Red, as expected. Next: Write the MINIMUM production code that makes the failing
 
   <section class="part start" id="start">
     <div class="wrap">
-      <div class="eyebrow"><b>06</b>New project</div>
+      <div class="eyebrow"><b>07</b>New project</div>
       <h2>Every gate, from the first commit.</h2>
       <p class="intro">A few questions (name, web app, API, docs language, GitHub repository, live view), then a pnpm monorepo where <code>pnpm verify</code> passes at once.</p>
       <div class="startrow">
@@ -418,6 +542,144 @@ document.querySelectorAll('[data-copy]').forEach(function (b) {
     try { navigator.clipboard.writeText(el.textContent).then(done, select); } catch (e) { select(); }
   });
 });
+</script>
+<script>
+(() => {
+const POSTS = [
+  ['tdd', 'routine step'], ['rules', 'validated rules'], ['knowledge', 'one home'], ['loops', 'cost'],
+  ['dup', 'copy-paste'], ['reuse', 'existing code'], ['architecture', 'contexts'],
+];
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const S = {
+  tdd: {
+    key: 'A', file: 'packages/domain',
+    tries: [
+      { at: 0, code: '<span class="dim">● Write src/due-date.ts</span>\nexport const dueDate = (d: Date) =&gt;\n  addDays(d, 30)',
+        reason: 'packages/domain/src/due-date.ts is core code and the task is at step "red". Prove the test fails: quality-gate task red.' },
+      { code: '<span class="dim">● Bash quality-gate task red</span>\n<span class="no">FAIL</span> is due 30 days after invoicing\n<span class="dim">● Write src/due-date.ts</span>\nexport const dueDate = (d: Date) =&gt;\n  addDays(d, 30)' },
+    ],
+    done: 'Written at step "green". The failing test now passes.',
+  },
+  loops: {
+    key: 'B', file: 'src/statement.ts',
+    tries: [
+      { at: 3, code: '<span class="dim">● Write src/statement.ts</span>\nfor (const inv of invoices) {\n  const c = clients.find(\n    (x) =&gt; x.id === inv.clientId)\n  lines.push({ inv, client: c })\n}',
+        reason: 'statement.ts:2 clients.find(…) inside a loop: a linear search per item, O(n·m). Build a Set or a Map once, before the loop.' },
+      { code: '<span class="dim">● Write src/statement.ts</span>\n<span class="add">const byId = new Map(\n  clients.map((x) =&gt; [x.id, x]))</span>\nfor (const inv of invoices) {\n  const c = <span class="add">byId.get(inv.clientId)</span>\n  lines.push({ inv, client: c })\n}' },
+    ],
+    done: 'One pass over the invoices, one lookup each.',
+  },
+  know: {
+    key: 'C', file: 'src/invoice.ts',
+    tries: [
+      { at: 2, code: '<span class="dim">● Write src/invoice.ts</span>\nexport const total = (net: number) =&gt;\n  net + net * 0.2',
+        reason: 'invoice.ts:2 "0.2": a hand-written VAT rate. Use packages/domain/src/vat.ts (VAT is computed in one place).' },
+      { code: '<span class="dim">● Write src/invoice.ts</span>\n<span class="add">import { vat } from \'./vat\'</span>\nexport const total = (net: number) =&gt;\n  net + <span class="add">vat(net)</span>' },
+    ],
+    done: 'The rate lives in one file. Changing it changes every total.',
+  },
+  rule: {
+    key: 'D', file: 'packages/domain/rules',
+    tries: [
+      { at: 1, human: true, code: '<span class="dim">● Edit due-date.rule.test.ts</span>\n<span class="del">- it(\'is due 30 days after invoicing\'</span>\n<span class="add">+ it(\'is due 45 days after invoicing\'</span>',
+        reason: 'due-date.rule.test.ts changed after it was validated: revert it, or have it validated again.' },
+    ],
+    validated: { code: '<span class="dim">● Edit due-date.rule.test.ts</span>\n<span class="add">+ it(\'is due 45 days after invoicing\'</span>\n<span class="k">$</span> quality-gate validate \\\n    rules/due-date.rule.test.ts \\\n    --by &lt;name&gt;\n<span class="ok">validated:</span> due-date.rule.test.ts' },
+    reverted: { code: '<span class="dim">● Bash git restore \\\n    due-date.rule.test.ts</span>\n  it(\'is due 30 days after invoicing\'' },
+    doneYes: 'Validated by a person, then committed on its own.',
+    doneNo: 'Reverted. The rule stays at 30 days.',
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const posts = $('posts');
+posts.innerHTML = POSTS.map(([n]) => `<li><span>${n}</span><span class="st">wait</span></li>`).join('');
+const rows = [...posts.children];
+const slow = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const T = (ms) => slow ? ms : 40;
+let run = 0, current = 'tdd';
+const sleep = (ms, id) => new Promise((ok, no) => setTimeout(() => (id === run ? ok() : no()), T(ms)));
+
+function exit(which, text) {
+  for (const k of ['go', 'back', 'you']) $('x-' + k).classList.toggle('on', k === which);
+  if (which && text) $(which + '-t').textContent = text;
+}
+function resetText() {
+  $('go-t').textContent = 'Committed when every post passes.';
+  $('back-t').textContent = 'Refused, with the reason and what to do instead.';
+  $('you-t').textContent = 'A validated rule changed. Only a person can let it through.';
+}
+function setPost(i, cls, label) { const st = rows[i].lastChild; st.className = 'st' + (cls ? ' ' + cls : ''); st.textContent = label; }
+function clearPosts() { rows.forEach((r, i) => { r.classList.remove('scan'); setPost(i, '', 'wait'); }); $('count').textContent = '0 / 7'; }
+function humanButtons(on) { $('b-validate').disabled = !on; $('b-revert').disabled = !on; }
+
+async function pass(t, id, n) {
+  $('attempt').textContent = 'Attempt ' + n;
+  $('code').innerHTML = t.code; $('term').classList.remove('back');
+  clearPosts(); $('l1').classList.add('on');
+  await sleep(500, id);
+  for (let i = 0; i < rows.length; i++) {
+    rows[i].classList.add('scan'); await sleep(380, id); rows[i].classList.remove('scan');
+    if (i === t.at) {
+      setPost(i, t.human ? 'ask' : 'fail', t.human ? 'ask' : 'fail');
+      $('count').textContent = i + ' / 7';
+      return false;
+    }
+    setPost(i, 'pass', 'pass'); $('count').textContent = (i + 1) + ' / 7';
+  }
+  return true;
+}
+
+async function play(name) {
+  const id = ++run; current = name; const s = S[name];
+  document.querySelectorAll('.pick button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === name)));
+  $('file').textContent = s.file; resetText(); exit(null); humanButtons(false);
+  $('lane').classList.remove('on'); $('l2').classList.remove('on'); $('l1').classList.remove('on');
+  $('tally').innerHTML = `Scenario ${s.key} · <b>checking</b>`;
+  try {
+    const first = s.tries[0];
+    const ok = await pass(first, id, 1);
+    $('l2').classList.add('on');
+    if (first.human) {
+      exit('you', first.reason); humanButtons(true);
+      $('tally').innerHTML = `Scenario ${s.key} · <b>waiting for you</b>`;
+      return;
+    }
+    if (!ok) {
+      exit('back', first.reason); $('term').classList.add('back');
+      $('tally').innerHTML = `Scenario ${s.key} · <b>refused</b>, back to the agent`;
+      await sleep(1400, id); $('lane').classList.add('on'); await sleep(1600, id);
+      $('lane').classList.remove('on'); exit(null); resetText(); $('l2').classList.remove('on');
+      await pass(s.tries[1], id, 2); $('l2').classList.add('on');
+    }
+    exit('go', s.done);
+    $('tally').innerHTML = `Scenario ${s.key} · <b>7 / 7 passed</b>, committed`;
+  } catch { /* a newer run took over */ }
+}
+
+async function decide(yes) {
+  const id = ++run; const s = S.rule; humanButtons(false);
+  $('tally').innerHTML = `Scenario D · <b>${yes ? 'validated' : 'reverted'}</b>, checking again`;
+  try {
+    if (!yes) { exit('back', 'Revert asked. The agent puts the validated rule back.'); $('term').classList.add('back'); $('lane').classList.add('on'); await sleep(1600, id); $('lane').classList.remove('on'); }
+    exit(null); resetText(); $('l2').classList.remove('on');
+    await pass(yes ? s.validated : s.reverted, id, 2); $('l2').classList.add('on');
+    exit('go', yes ? s.doneYes : s.doneNo);
+    $('tally').innerHTML = `Scenario D · <b>7 / 7 passed</b>, committed`;
+  } catch { }
+}
+
+document.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', () => play(b.dataset.s)));
+$('replay').addEventListener('click', () => play(current));
+$('b-validate').addEventListener('click', () => decide(true));
+$('b-revert').addEventListener('click', () => decide(false));
+// Rest on attempt 1 of scenario A; play once the section comes into view.
+$('code').innerHTML = S.tdd.tries[0].code; $('tally').innerHTML = 'Scenario A · <b>ready</b>';
+if ('IntersectionObserver' in window) {
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); if (!run) play('tdd'); } }, { threshold: 0.35 });
+  io.observe($('loop'));
+} else play('tdd');
+})();
 </script>
 </body>
 </html>
