@@ -7,8 +7,10 @@
  *
  * A file moved with git (staged rename) keeps its known debt: its ids follow it to the new path,
  * and the file is rewritten with the same number of ids. A move is not new debt, nor a fix.
- * A file split in the same commit (deleted or moved, its parts in new files) keeps its debt the same way:
+ * A file split in the same commit (deleted, moved or kept, its parts in new files) keeps its debt the same way:
  * a known item gone from the old file follows the same item ("X @ …") found in one of the new files.
+ * Only an item that disappears from its file and reappears, same name, in a file the commit adds, follows:
+ * a fixed item is not carried over.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,8 +22,8 @@ export function stagedChanges(dir) {
   const lines = r.status === 0 ? r.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
   return {
     renames: new Map(lines.filter((l) => l[0].startsWith('R')).map((l) => [l[1], l[2]])),
-    /** Files whose old content is gone: deleted, or the new path of a moved file. */
-    left: new Set(lines.filter((l) => l[0] === 'D' || l[0].startsWith('R')).map((l) => l.at(-1))),
+    /** Files that may have lost content: deleted, moved (new path), or modified (a part extracted to a new file). */
+    left: new Set(lines.filter((l) => l[0] === 'D' || l[0].startsWith('R') || l[0] === 'M').map((l) => l.at(-1))),
     /** Files the commit creates: added, or the new path of a moved file. */
     added: new Set(lines.filter((l) => l[0] === 'A' || l[0].startsWith('R')).map((l) => l.at(-1))),
   };
