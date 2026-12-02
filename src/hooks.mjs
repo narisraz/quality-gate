@@ -13,8 +13,8 @@
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { routine } from './routine.mjs';
-import { afterShell, beforeWrite, openRemarks, readTask, remarkLine, sendWrite, step, syncAnswers, syncRemarks, writeChecks } from './task.mjs';
-import { emit } from './live.mjs';
+import { afterShell, beforeWrite, openQuestions, openRemarks, readTask, remarkLine, sendWrite, step, syncAnswers, syncRemarks, waiting, writeChecks } from './task.mjs';
+import { emit, liveOf } from './live.mjs';
 
 export default async function hook(cfg, which) {
   if (which === 'session-start') {
@@ -65,7 +65,14 @@ export default async function hook(cfg, which) {
     if (!task) return true;
     await syncRemarks(cfg, task);
     const open = openRemarks(task);
-    if (!open.length) return true;
+    if (!open.length) {
+      // A question open on the live view: nothing brings the agent back on the answer unless a wait runs.
+      await syncAnswers(cfg, task);
+      const asked = openQuestions(task);
+      if (!liveOf(cfg) || !asked.length || waiting(cfg)) return true;
+      console.log(JSON.stringify({ decision: 'block', reason: `The client has not answered yet on the live view:\n${asked.map((q) => `  #${q.n} ${q.question}`).join('\n')}\nNothing brings you back when they answer unless a wait runs: start it in the background (a background shell command, with a long timeout), then you may stop: npx quality-gate task wait 120\nIt ends as soon as they answer, which wakes you with their answer. Tell the client in one line what you are waiting for.` }));
+      return true;
+    }
     console.log(JSON.stringify({ decision: 'block', reason: `The client commented your code on the live view and is waiting for your reply:\n${open.map((r) => `  ${remarkLine(r)}`).join('\n')}\nRead those lines, change the code if they ask, then answer each: npx quality-gate task reply <n> "<…>"` }));
     return true;
   }

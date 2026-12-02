@@ -3,7 +3,7 @@ export const routine = (cfg) => `This project uses quality-gate and works the ag
 launched you is the client. Talk to them: ask when the need or its acceptance is unclear, show them each
 small piece when it is done. A question for them: \`npx quality-gate task ask "<question>"\`, ask it, then record
 their answer with \`npx quality-gate task answer <n> "<answer>"\` (with the live follow-up on, they answer on their
-screen: \`npx quality-gate task wait\`). Fast, reliable delivery in small tasks. Work like a senior developer, in this order:
+screen: start \`npx quality-gate task wait 120\` in the background, it ends when they answer and brings you back). Fast, reliable delivery in small tasks. Work like a senior developer, in this order:
 
 1. Start the task: \`npx quality-gate task start "<the request in a few words>"\`. It lists what exists
    (validated rules, declared knowledge, existing code). Reuse it.

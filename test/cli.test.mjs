@@ -1124,3 +1124,46 @@ test('classify: the agent proposes the first example, the client validates it in
   for (const x of taskJson(again).questions) gate(again, 'task', 'answer', String(x.n), x.kind === 'accept' ? 'yes' : '2 and 2 show 4');
   assert.match(gate(again, 'task', 'status').stdout, /Example: 2 and 2 show 4/, 'corrected: the client\'s words are the first test');
 });
+
+test('live: a question open on the live view keeps the agent waiting for it in the background, which wakes it on the answer', async () => {
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const answers = [];
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.method === 'GET' && req.url.startsWith('/live/answers')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ answers }));
+      if (req.method === 'GET' && req.url.startsWith('/live/remarks')) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"remarks":[]}');
+      res.writeHead(200).end('{}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const env = { ...process.env, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
+  const run = (root, args, input) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env });
+    let stdout = '', stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+    p.stdin.end(input ?? '');
+  });
+  try {
+    const root = tddProject();
+    await run(root, ['task', 'start', 'add']);
+    await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '1 and 2 show 3']);
+    const stop = await run(root, ['hook', 'stop'], '{}');
+    assert.equal(JSON.parse(stop.stdout).decision, 'block', 'no one would bring the agent back on the answer');
+    assert.match(JSON.parse(stop.stdout).reason, /in the background[\s\S]*npx quality-gate task wait/);
+    const waiting = run(root, ['task', 'wait', '5']);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    assert.equal((await run(root, ['hook', 'stop'], '{}')).stdout.trim(), '', 'a wait runs: the agent may stop, the answer will wake it');
+    const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8')).id;
+    answers.push({ task, n: 1, answer: 'oui', by: 'Naris', at: new Date().toISOString() }, { task, n: 2, answer: 'oui', by: 'Naris', at: new Date().toISOString() });
+    const woke = await waiting;
+    assert.equal(woke.status, 0, woke.stderr);
+    assert.match(woke.stdout, /The client answered/);
+    assert.equal((await run(root, ['hook', 'stop'], '{}')).stdout.trim(), '', 'answered: nothing to wait for');
+  } finally {
+    server.close();
+  }
+});

@@ -193,7 +193,7 @@ export function step(cfg, task = readTask(cfg)) {
   if (!task) return { name: 'none', next: 'Start the task: quality-gate task start "<the request in a few words>"' };
   const open = (task.questions ?? []).filter((q) => q.answer == null);
   if (open.length) {
-    const how = liveOf(cfg) ? 'They answer on their live view: quality-gate task wait' : 'Ask the person who launched you now, then: quality-gate task answer <n> "<their answer>"';
+    const how = liveOf(cfg) ? 'They answer on their live view; start it in the background (it ends when they answer, which brings you back): npx quality-gate task wait 120' : 'Ask the person who launched you now, then: quality-gate task answer <n> "<their answer>"';
     return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. ${how}.` };
   }
   const split = planOutcome(task);
@@ -260,6 +260,14 @@ function flags(args) {
 }
 
 /** With live on, the client's answers come from the live view: records the new ones; returns how many arrived. */
+const waitFile = (cfg) => join(cfg.root, '.quality', 'wait.json');
+/** A `task wait` still runs: it ends when the client answers on the live view, which brings the agent back. */
+export function waiting(cfg) {
+  if (!existsSync(waitFile(cfg))) return false;
+  try { process.kill(JSON.parse(readFileSync(waitFile(cfg), 'utf8')).pid, 0); return true; } catch { return false; }
+}
+/** The questions the client has not answered yet. */
+export const openQuestions = (task) => (task?.questions ?? []).filter((q) => q.answer == null);
 export async function syncAnswers(cfg, task = readTask(cfg)) {
   const open = (task?.questions ?? []).filter((q) => q.answer == null);
   if (!open.length) return 0;
@@ -422,13 +430,16 @@ export default async function task(cfg, [sub, ...rest]) {
     log(cfg, `ask #${n} ${JSON.stringify(question)}`);
     await emit(cfg, current, { type: 'ask', text: question, data: { n } });
     console.log(liveOf(cfg)
-      ? `Question #${n} sent to the client's live view. Core code waits for their answer: quality-gate task wait`
+      ? `Question #${n} sent to the client's live view. Core code waits for their answer; start it in the background (it ends when they answer, which brings you back): npx quality-gate task wait 120`
       : `Question #${n} recorded. Ask the client now; core code waits for: quality-gate task answer ${n} "<their answer>"`);
     return true;
   }
   if (sub === 'wait') {
     const minutes = Number(rest[0] ?? 30);
     if (!liveOf(cfg)) throw new Error('Live is off: ask the client in the session, then quality-gate task answer <n> "<their answer>".');
+    mkdirSync(join(cfg.root, '.quality'), { recursive: true });
+    writeFileSync(waitFile(cfg), JSON.stringify({ pid: process.pid }));
+    process.on('exit', () => rmSync(waitFile(cfg), { force: true }));
     for (let waited = 0; ; waited += WAIT_STEP_MS) {
       await syncAnswers(cfg, current);
       const open = (current.questions ?? []).filter((q) => q.answer == null);
@@ -436,7 +447,7 @@ export default async function task(cfg, [sub, ...rest]) {
         console.log(`The client answered:\n${(current.questions ?? []).map((q) => `  #${q.n} ${q.question} → ${q.answer}`).join('\n')}\nNext: ${step(cfg, current).next}`);
         return true;
       }
-      if (waited >= minutes * 60_000) throw new Error(`No answer after ${minutes} min to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. Work on something that does not depend on it, or wait again: quality-gate task wait`);
+      if (waited >= minutes * 60_000) throw new Error(`No answer after ${minutes} min to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. Work on something that does not depend on it, or wait again: start it in the background (it ends when they answer, which brings you back): npx quality-gate task wait 120`);
       await new Promise((ok) => setTimeout(ok, WAIT_STEP_MS));
     }
   }
