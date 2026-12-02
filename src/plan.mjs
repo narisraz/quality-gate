@@ -3,7 +3,10 @@
  * validates the split (order, wording, acceptance of each story) on their live view, or in the session; then each
  * story is a task of its own, started with `quality-gate task start --next`, delivered and shown before the next.
  *
- *   quality-gate task plan --story "<title>" --accept "<how the client checks it>" [--touches "<modules>"] --story …
+ *   quality-gate task plan --story "<title>" --accept "<how the client checks it>" --example "<situation → result>" [--touches "<modules>"] --story …
+ *
+ * With an example per story, the client validates every acceptance and every first test at once, with the split:
+ * no story asks them again when it starts.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +18,7 @@ export const PLAN_QUESTION = {
   fr: 'Voici comment je découperais ta demande en petites livraisons, dans cet ordre. Valide-le, modifie-le, ou demande un autre découpage.',
 };
 
-/** `--story a --accept b --touches c --story …` → [{ title, accept, touches }]; throws on a story without its acceptance. */
+/** `--story a --accept b --example e --touches c --story …` → [{ title, accept, example?, touches }]; throws on a story without its acceptance. */
 export function parseStories(args) {
   const stories = [];
   let key = null;
@@ -23,7 +26,7 @@ export function parseStories(args) {
     if (a.startsWith('--')) {
       key = a.slice(2);
       if (key === 'story') stories.push({ title: '', accept: '', touches: [] });
-      else if (!['accept', 'touches'].includes(key)) throw new Error(`Unknown option --${key}.`);
+      else if (!['accept', 'example', 'touches'].includes(key)) throw new Error(`Unknown option --${key}.`);
       else if (!stories.length) throw new Error(`--${key} belongs to a story: put --story "<title>" first.`);
       continue;
     }
@@ -31,9 +34,10 @@ export function parseStories(args) {
     if (!s || !key) continue;
     if (key === 'story') s.title = `${s.title} ${a}`.trim();
     if (key === 'accept') s.accept = `${s.accept} ${a}`.trim();
+    if (key === 'example') s.example = `${s.example ?? ''} ${a}`.trim();
     if (key === 'touches') s.touches.push(...a.split(',').map((m) => m.trim()).filter(Boolean));
   }
-  if (stories.length < 2) throw new Error('A split has two stories or more: quality-gate task plan --story "<title>" --accept "<how the client checks it>" [--touches "<modules>"] --story …');
+  if (stories.length < 2) throw new Error('A split has two stories or more: quality-gate task plan --story "<title>" --accept "<how the client checks it>" --example "<situation → result>" [--touches "<modules>"] --story …');
   const vague = stories.find((s) => !s.title || !s.accept);
   if (vague) throw new Error(`Each story says how the client will check it: --story "${vague.title || '<title>'}" --accept "<…>".`);
   return stories;

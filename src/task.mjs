@@ -39,6 +39,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { git, refactorProblems, runTests, uncoveredLines } from './tdd.mjs';
+import { earlyProblems } from './early.mjs';
 import { decisionFiles, structureChanges, writeJournal } from './docs.mjs';
 import map, { moduleGraph, moduleOf } from './map.mjs';
 import { changedFiles, emit, fetchAnswers, fetchRemarks, fileDiff, FULL, liveOf } from './live.mjs';
@@ -171,10 +172,11 @@ const ASK = {
   fr: { accept: (a) => `C'est bien comme ça que tu vérifieras que c'est fini ? « ${a} » Réponds « oui », ou corrige-le.`, example: (e) => `Voici l'exemple qui deviendra le premier test : « ${e} » Réponds « oui », ou corrige-le.` },
 };
 const lastOf = (task, kind) => (task.questions ?? []).filter((q) => q.kind === kind).at(-1);
-/** The first test of the task: the agent's example once the client validated it, or the client's correction (null until they answer). */
+/** The first test of the task: the agent's example once the client validated it (in the split for a story), or the client's correction (null until they answer). */
 export function exampleOf(task) {
   const q = lastOf(task, 'example');
-  if (q?.answer == null) return null;
+  if (!q) return task.story?.example ?? null;
+  if (q.answer == null) return null;
   return q.proposal && YES.test(q.answer) ? q.proposal : q.answer;
 }
 /** The criterion the client corrected, or null when they confirmed it (or the task predates the confirmation). */
@@ -197,9 +199,9 @@ export function step(cfg, task = readTask(cfg)) {
     return { name: 'question', next: `Waiting for the client's answer to: ${open.map((q) => `#${q.n} ${q.question}`).join(' / ')}. ${how}.` };
   }
   const split = planOutcome(task);
-  if (split?.redo) return { name: 'plan', next: `The client asked for another split: "${split.redo}". Propose it again: quality-gate task plan --story "<title>" --accept "<how they check it>" --story …` };
+  if (split?.redo) return { name: 'plan', next: `The client asked for another split: "${split.redo}". Propose it again: quality-gate task plan --story "<title>" --accept "<how they check it>" --example "<situation → result>" --story …` };
   if (split?.stories) return { name: 'split', next: 'The client validated the split. Start its first story: quality-gate task start --next' };
-  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>" --example "<one situation and the result wanted: the first test>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first. A vague request, or one over several features, is split first: quality-gate task plan --story "<title>" --accept "<…>" --story …' };
+  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>" --example "<one situation and the result wanted: the first test>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first. A vague request, or one over several features, is split first, each story with its example so the client validates them all at once: quality-gate task plan --story "<title>" --accept "<…>" --example "<situation → result>" --story …' };
   const corrected = correctedAcceptance(task);
   if (corrected) return { name: 'acceptance', next: `The client corrected the acceptance: "${corrected}". Classify again with their words: quality-gate task classify ${task.kind} --existing "${task.existing}" --accept "<their criterion>".` };
   if (task.kind !== 'no-rule') {
@@ -381,7 +383,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const base = head.status === 0 ? head.stdout.trim() : null;
     // Changes already in the folder before the task are not the task's: only later ones are checked.
     const shas = Object.fromEntries(changedFiles(cfg, base).map((f) => [f.file, contentSha(cfg, f.file)]));
-    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg), ...(story ? { story: { n: story.n, of: story.of, parent: story.parent, accept: story.accept }, accept: story.accept } : {}) });
+    saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg), ...(story ? { story: { n: story.n, of: story.of, parent: story.parent, accept: story.accept, ...(story.example ? { example: story.example } : {}) }, accept: story.accept } : {}) });
     log(cfg, `start ${JSON.stringify(request)}`);
     await emit(cfg, readTask(cfg), { type: 'start', step: 'classify', ...(story ? { data: { story: readTask(cfg).story } } : {}) });
     console.log(`\nTask started. Next: ${step(cfg).next}`);
@@ -390,7 +392,7 @@ export default async function task(cfg, [sub, ...rest]) {
   if (!current) throw new Error(`No task open. ${step(cfg, null).next}`);
   if (sub === 'classify') {
     const kind = rest[0];
-    const { existing = '', accept = current.story?.accept ?? '', example = '' } = flags(rest.slice(1));
+    const { existing = '', accept = current.story?.accept ?? '', example = current.story?.example ?? '' } = flags(rest.slice(1));
     if (!KINDS.includes(kind)) throw new Error(`Kind must be one of: ${KINDS.join(', ')}`);
     if (!existing) throw new Error('Say what already exists and what you reuse: --existing "<…>" (or --existing "nothing").');
     if (!accept) throw new Error('Say how the client will check it is done, in their words: --accept "<…>". If you do not know, ask the person who launched you before going on.');
@@ -400,13 +402,16 @@ export default async function task(cfg, [sub, ...rest]) {
     const words = ASK[cfg.docs?.lang] ?? ASK.en;
     // A story's acceptance was validated with the split: asked again only when the agent changed it.
     const asked = current.story?.accept === accept ? [] : [{ kind: 'accept', question: words.accept(accept) }];
-    if (!lastOf(current, 'example')) asked.push({ kind: 'example', question: words.example(example), proposal: example });
+    // Likewise its example, when the split carried one: asked only when the agent changed it.
+    if (!lastOf(current, 'example') && current.story?.example !== example) asked.push({ kind: 'example', question: words.example(example), proposal: example });
     for (const a of asked) a.n = addQuestion(cfg, current, a.kind, a.question, a.proposal ? { proposal: a.proposal } : {});
     saveTask(cfg, current);
     log(cfg, `classify ${kind} existing=${JSON.stringify(existing)} accept=${JSON.stringify(accept)}`);
     await emit(cfg, current, { type: 'classify', step: step(cfg, current).name, data: { kind, existing, accept } });
     for (const a of asked) await emit(cfg, current, { type: 'ask', text: a.question, data: { n: a.n, kind: a.kind, ...(a.proposal ? { proposal: a.proposal } : {}) } });
-    console.log(`Classified: ${kind}. The client confirms it before any test:\n${asked.map((a) => `  #${a.n} ${a.question}`).join('\n')}\nNext: ${step(cfg, current).next}`);
+    console.log(asked.length
+      ? `Classified: ${kind}. The client confirms it before any test:\n${asked.map((a) => `  #${a.n} ${a.question}`).join('\n')}\nNext: ${step(cfg, current).next}`
+      : `Classified: ${kind}. The client validated the acceptance and the example with the split.\nNext: ${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'plan') {
@@ -418,7 +423,7 @@ export default async function task(cfg, [sub, ...rest]) {
     saveTask(cfg, current);
     log(cfg, `plan #${n} ${JSON.stringify(stories.map((s) => s.title))}`);
     await emit(cfg, current, { type: 'ask', text: question, data: { n, kind: 'plan', stories } });
-    console.log(`Split #${n} proposed to the client:\n${stories.map((s, i) => `  ${i + 1}. ${s.title}: ${s.accept}`).join('\n')}\nNext: ${step(cfg, current).next}`);
+    console.log(`Split #${n} proposed to the client:\n${stories.map((s, i) => `  ${i + 1}. ${s.title}: ${s.accept}${s.example ? `\n     example: ${s.example}` : ''}`).join('\n')}\nNext: ${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'ask') {
@@ -492,7 +497,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const s = step(cfg, current);
     if (s.name !== 'red') throw new Error(`The task is at step "${s.name}". ${s.next}`);
     stopOn(await catchUp(cfg, current));
-    const r = runTests(cfg);
+    const r = runTests(cfg, current.testsWritten);
     if (r.ok) throw new Error('The tests pass already: the new test asks for nothing new. Either the behaviour exists (reuse it, see task start) or the test does not test the request. Make it fail first. A test that guards code which already works is proven by planting a bug instead: quality-gate task guard --file <core file> --find "<exact text>" --plant "<the bug>"');
     current.phase = 'red';
     saveTask(cfg, current);
@@ -507,7 +512,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const testRefactor = current.phase === 'test' && (current.wasGreen || current.coreWritten?.length > 0);
     if (!['red', 'green'].includes(current.phase) && !testRefactor) throw new Error(`The task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
     stopOn(await catchUp(cfg, current));
-    const r = runTests(cfg);
+    const r = runTests(cfg, current.testsWritten);
     if (!r.ok) throw new Error(testRefactor ? `The tests changed and fail: a new test asks for code, prove it with quality-gate task red first.\n${r.tail}` : `Still red:\n${r.tail}`);
     current.wasGreen = true;
     current.phase = 'green';
@@ -515,7 +520,9 @@ export default async function task(cfg, [sub, ...rest]) {
     log(cfg, 'green');
     await emit(cfg, current, { type: 'green', step: 'refactor' });
     const files = current.coreWritten?.length ? `\nCode changed in this task: ${current.coreWritten.join(', ')}.` : '';
-    console.log(`Green. Refactor now: this is where the code becomes good (SOLID).${files}\n${step(cfg, current).next}`);
+    const early = earlyProblems(cfg, current);
+    const told = early.length ? `\n\nWhat done would refuse today, to fix in this refactor rather than at the end:\n${early.join('\n')}` : '';
+    console.log(`Green. Refactor now: this is where the code becomes good (SOLID).${files}${told}\n${step(cfg, current).next}`);
     return true;
   }
   if (sub === 'status') {
@@ -534,8 +541,11 @@ export default async function task(cfg, [sub, ...rest]) {
     if (current.coreWritten?.length) {
       if (!refactored) throw new Error(`The refactor is the step that makes the code good: review the code of this task (${current.coreWritten.join(', ')}) for ${REFACTOR}. Then close with --refactored "<what you changed, or why nothing needed it>".`);
       if (current.phase !== 'green') throw new Error(`Core code changed but the task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
-      const r = runTests(cfg);
-      if (!r.ok) throw new Error(`The tests fail since the refactor:\n${r.tail}`);
+      // The coverage run is the whole suite: the tests run once, not twice.
+      if (!cfg.tests?.coverage?.command) {
+        const r = runTests(cfg);
+        if (!r.ok) throw new Error(`The tests fail since the refactor:\n${r.tail}`);
+      }
       const extra = uncoveredLines(cfg, current);
       if (extra.length) throw new Error(`Production code that no test runs (nobody asked for it): remove it, or write the failing test that asks for it first.\n  ${extra.join('\n  ')}`);
       await refreshGenerated(cfg);

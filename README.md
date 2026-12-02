@@ -102,12 +102,13 @@ the coding agent is the developer, whoever launched it is the client, and they t
 
 ```
 quality-gate task start "<request>"        1. look for what exists: validated rules, knowledge, existing code
-quality-gate task plan --story "<title>" --accept "<how the client checks it>" [--touches "<modules>"] --story …
+quality-gate task plan --story "<title>" --accept "<how the client checks it>" --example "<situation → result>" [--touches "<modules>"] --story …
                                            before classify, for a vague request or one over several features: the
-                                           client validates the split into small stories (order, wording, acceptance)
-                                           on their live view, or asks for another split; no code before that
-quality-gate task start --next             starts the next story of the validated split, its acceptance already
-                                           validated; done shows the next story once this one is delivered
+                                           client validates the split into small stories (order, wording, acceptance,
+                                           example) on their live view, or asks for another split; no code before that
+quality-gate task start --next             starts the next story of the validated split, its acceptance and example
+                                           already validated: classify asks nothing again unless the agent changes
+                                           them; done shows the next story once this one is delivered
 quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>" --example "<situation and result wanted>"
                                            the client is asked to confirm the acceptance ("yes", or a correction:
                                            then classify again) and to give one concrete example, which becomes
@@ -152,6 +153,12 @@ is the refactor's job and the client's remarks.
 
 To catch added code that no test runs, give a coverage command that writes an lcov report:
 `"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
+On a large suite, `"focus"` runs only the task's own test files at red and green (`{tests}` is replaced by them),
+and `"coverage": { …, "focus": "<coverage command with {tests}>" }` lets each green already list the added lines
+no test of the task runs. Each green also runs the refactor checks of done (lint, copies, reuse…) and prints what
+done would refuse, to fix in the refactor while the code is fresh. With a coverage command, done runs the whole
+suite once (the coverage run), not twice. Example (vitest in a pnpm monorepo):
+`"focus": "pnpm -s --filter @app/domain --filter @app/api exec vitest run --passWithNoTests {tests}"`.
 When the tests need something to run (a local database), add `"ready": "pnpm db:local"`: if it fails, red and green
 are refused instead of reading a missing database as a failing test.
 Mutation testing on the changed files (Stryker) is the stronger check for code that runs but no test needs.

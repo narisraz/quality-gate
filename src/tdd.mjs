@@ -11,15 +11,22 @@ const REFACTOR_CHECKS = ['lint', 'deps', 'dup', 'reuse', 'knowledge', 'constants
 
 export const git = (cfg, ...args) => spawnSync('git', args, { cwd: cfg.root, encoding: 'utf8' });
 
-/** Runs the project's tests (tests.command); returns { ok, tail }. */
-export function runTests(cfg) {
+/** `{tests}` in a focus command → the task's test files, quoted. */
+export const focused = (template, files) => template.replaceAll('{tests}', files.map((f) => `'${f.replaceAll("'", "'\\''")}'`).join(' '));
+
+/**
+ * Runs the project's tests; returns { ok, tail }. Given the task's test files and `tests.focus` (a command with
+ * `{tests}`), only those run: red and green ask about this task's tests, the whole suite runs at done.
+ */
+export function runTests(cfg, only = []) {
   if (!cfg.tests?.command) throw new Error('Set tests.command in quality.config.json (the command that runs the tests).');
   if (cfg.tests.ready) {
     // A red that comes from a missing database is not a red: make sure the tests can run first.
     const ready = spawnSync(cfg.tests.ready, { cwd: cfg.root, shell: true, encoding: 'utf8' });
     if (ready.status !== 0) throw new Error(`The tests cannot run here (tests.ready failed), so red or green would mean nothing:\n${`${ready.stdout}${ready.stderr}`.trim().split('\n').slice(-10).join('\n')}`);
   }
-  const r = spawnSync(cfg.tests.command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
+  const command = cfg.tests.focus && only.length ? focused(cfg.tests.focus, only) : cfg.tests.command;
+  const r = spawnSync(command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
   const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-25).join('\n');
   return { ok: r.status === 0, tail };
 }
@@ -70,11 +77,13 @@ function readLcov(cfg, paths) {
 }
 
 /** Added core lines that no test runs: code nobody asked for. */
-export function uncoveredLines(cfg, task) {
+export function uncoveredLines(cfg, task, { focus = false } = {}) {
   const cov = cfg.tests?.coverage;
   if (!cov?.command || !cov?.lcov || !task.coreWritten?.length) return [];
-  const r = spawnSync(cov.command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`The coverage command failed:\n${`${r.stdout}${r.stderr}`.trim().split('\n').slice(-15).join('\n')}`);
+  if (focus && !(cov.focus && task.testsWritten?.length)) return [];
+  const command = focus ? focused(cov.focus, task.testsWritten) : cov.command;
+  const r = spawnSync(command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`The ${focus ? 'focused ' : ''}coverage command failed (a failing test fails it too):\n${`${r.stdout}${r.stderr}`.trim().split('\n').slice(-15).join('\n')}`);
   const hits = readLcov(cfg, cov.lcov);
   const found = [];
   for (const f of task.coreWritten) {

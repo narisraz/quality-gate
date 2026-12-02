@@ -8,7 +8,8 @@ screen: start \`npx quality-gate task wait 120\` in the background, it ends when
 1. Start the task: \`npx quality-gate task start "<the request in a few words>"\`. It lists what exists
    (validated rules, declared knowledge, existing code). Reuse it.
    A vague request, or one over several features: split it first into small stories the client validates,
-   \`npx quality-gate task plan --story "<title>" --accept "<how they check it>" [--touches "<modules>"] --story …\`,
+   \`npx quality-gate task plan --story "<title>" --accept "<how they check it>" --example "<situation → result>" [--touches "<modules>"] --story …\`
+   (with each story's example, the client validates every acceptance and first test at once),
    then \`npx quality-gate task start --next\` for each story, delivered and shown before the next.
 2. Classify it: \`npx quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>" --example "<one situation and the result wanted>"\`: the client validates or corrects your example, the first test.
    A rule that changes or appears is written first and validated by the human BEFORE any code.

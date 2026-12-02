@@ -327,6 +327,80 @@ test('plan: when the client asks for another split, the agent proposes again bef
   assert.match(gate(root, 'task', 'start', '--next').stderr, /another split/);
 });
 
+test('plan: the client validates each story\'s acceptance and example with the split, so no story asks again', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'send my invoices and see who owes me');
+  const proposed = gate(root, 'task', 'plan', '--story', 'enter an invoice', '--accept', 'it shows in the list', '--example', 'invoice 12 of 30 000 shows first',
+    '--story', 'see late invoices', '--accept', 'late ones come first', '--example', 'invoice 7 due last week comes before invoice 9');
+  assert.equal(proposed.status, 0, proposed.stderr);
+  assert.match(proposed.stdout, /example: invoice 12 of 30 000 shows first/);
+  const [enter, late] = planQuestion(root).stories;
+  assert.equal(late.example, 'invoice 7 due last week comes before invoice 9');
+  gate(root, 'task', 'answer', String(planQuestion(root).n), JSON.stringify({ stories: [{ ...late, example: 'invoice 7 comes first' }, enter] }));
+  gate(root, 'task', 'start', '--next');
+  const r = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(taskJson(root).questions ?? [], [], 'nothing is asked again: the split carried both');
+  assert.match(gate(root, 'task', 'status').stdout, /Example: invoice 7 comes first[\s\S]*Step: test/);
+  assert.equal(hookWrite(root, 'src/core/add.test.ts').status, 0, 'the first test may be written at once');
+});
+
+function focusProject(extra = {}) {
+  const root = tddProject();
+  const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, ...extra, tests: { ...cfg.tests, focus: 'node run-focus.mjs {tests}', ...extra.tests } }));
+  writeFileSync(join(root, 'run-focus.mjs'), "import { appendFileSync, existsSync, readFileSync } from 'node:fs';\nappendFileSync('focus.log', process.argv.slice(2).join(' ') + '\\n');\nprocess.exit(existsSync('src/core/add.ts') && readFileSync('src/core/add.ts', 'utf8').includes('add') ? 0 : 1);\n");
+  writeFileSync(join(root, 'run-tests.mjs'), `import { appendFileSync } from 'node:fs';\nappendFileSync('full.log', 'run\\n');\n${readFileSync(join(root, 'run-tests.mjs'), 'utf8')}`);
+  return root;
+}
+const runsOf = (root, log) => (existsSync(join(root, log)) ? readFileSync(join(root, log), 'utf8').trim().split('\n') : []);
+
+test('focus: red and green run only the tests of the task, the whole suite runs once at done', () => {
+  const root = focusProject();
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  assert.equal(gate(root, 'task', 'red').status, 0);
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  assert.equal(gate(root, 'task', 'green').status, 0);
+  assert.deepEqual(runsOf(root, 'focus.log'), ['src/core/add.test.ts', 'src/core/add.test.ts']);
+  assert.deepEqual(runsOf(root, 'full.log'), [], 'the whole suite waits for done');
+  const done = gate(root, 'task', 'done', '--refactored', 'none');
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(runsOf(root, 'full.log'), [], 'with coverage, the coverage run is the whole suite: not run twice');
+});
+
+test('focus: without coverage, done runs the whole suite', () => {
+  const root = focusProject();
+  const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, tests: { ...cfg.tests, coverage: undefined } }));
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  gate(root, 'task', 'red');
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  gate(root, 'task', 'green');
+  assert.equal(gate(root, 'task', 'done', '--refactored', 'none').status, 0);
+  assert.deepEqual(runsOf(root, 'full.log'), ['run']);
+});
+
+test('early: green already tells what done would refuse, so the refactor fixes it at once', () => {
+  const root = focusProject({ checks: ['rules', 'reuse'], tests: { coverage: { command: 'node coverage.mjs', lcov: 'lcov.info', focus: 'node coverage.mjs {tests}' } } });
+  writeFileSync(join(root, 'src/other.ts'), 'export const add = (x: number, y: number) => y + x;\n');
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  gate(root, 'task', 'red');
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\nexport const invented = () => 42;\n');
+  const green = gate(root, 'task', 'green');
+  assert.equal(green.status, 0, 'green stays green: the refactor fixes it');
+  assert.match(green.stdout, /done would refuse[\s\S]*`add` is defined in 2 files/);
+  assert.match(green.stdout, /no test of this task runs[\s\S]*src\/core\/add\.ts: line 2/);
+});
+
 function guardProject() {
   const root = tddProject();
   writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
