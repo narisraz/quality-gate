@@ -108,7 +108,7 @@ quality-gate task plan --story "<title>" --accept "<how the client checks it>" [
                                            on their live view, or asks for another split; no code before that
 quality-gate task start --next             starts the next story of the validated split, its acceptance already
                                            validated; done shows the next story once this one is delivered
-quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"
+quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>" --example "<situation and result wanted>"
                                            the client is asked to confirm the acceptance ("yes", or a correction:
                                            then classify again) and to give one concrete example, which becomes
                                            the first test; no test is written before both answers

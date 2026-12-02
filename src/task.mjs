@@ -3,7 +3,7 @@
  * `.quality/task.json` (git-ignored), one task at a time:
  *
  *   quality-gate task start "<request>"     1. context: what already exists (rules, knowledge, code)
- *   quality-gate task classify <kind> --existing "<what you reuse, or: nothing>" --accept "<how the client checks it>"
+ *   quality-gate task classify <kind> --existing "<what you reuse, or: nothing>" --accept "<how the client checks it>" --example "<situation → result>"
  *                                           2. kind: rule-change | new-rule | no-rule, and the acceptance in the
  *                                              client's words (agile: the agent is the dev, whoever launched it is
  *                                              the client; ask them when it is unclear)
@@ -167,20 +167,24 @@ function stopOn({ refusals, checks }) {
 
 /** The client's own words, in the language of the docs: the questions the gate asks them itself. */
 const ASK = {
-  en: { accept: (a) => `Is this how you will check it is done? "${a}" Answer "yes", or correct it.`, example: 'Give one concrete example of what you expect: a situation and the result you want. It becomes the first test.' },
-  fr: { accept: (a) => `C'est bien comme ça que tu vérifieras que c'est fini ? « ${a} » Réponds « oui », ou corrige-le.`, example: 'Donne un exemple concret de ce que tu attends : une situation et le résultat voulu. Il deviendra le premier test.' },
+  en: { accept: (a) => `Is this how you will check it is done? "${a}" Answer "yes", or correct it.`, example: (e) => `Here is the example that becomes the first test: "${e}" Answer "yes", or correct it.` },
+  fr: { accept: (a) => `C'est bien comme ça que tu vérifieras que c'est fini ? « ${a} » Réponds « oui », ou corrige-le.`, example: (e) => `Voici l'exemple qui deviendra le premier test : « ${e} » Réponds « oui », ou corrige-le.` },
 };
 const lastOf = (task, kind) => (task.questions ?? []).filter((q) => q.kind === kind).at(-1);
-/** The client's concrete example, the first test of the task (null until they give it). */
-export const exampleOf = (task) => lastOf(task, 'example')?.answer ?? null;
+/** The first test of the task: the agent's example once the client validated it, or the client's correction (null until they answer). */
+export function exampleOf(task) {
+  const q = lastOf(task, 'example');
+  if (q?.answer == null) return null;
+  return q.proposal && YES.test(q.answer) ? q.proposal : q.answer;
+}
 /** The criterion the client corrected, or null when they confirmed it (or the task predates the confirmation). */
 function correctedAcceptance(task) {
   const q = lastOf(task, 'accept');
   return q && q.answer != null && !YES.test(q.answer) ? q.answer : null;
 }
-function addQuestion(cfg, task, kind, question) {
+function addQuestion(cfg, task, kind, question, extra = {}) {
   const n = (task.questions?.length ?? 0) + 1;
-  task.questions = [...(task.questions ?? []), { n, kind, question, askedAt: new Date().toISOString(), answer: null }];
+  task.questions = [...(task.questions ?? []), { n, kind, question, ...extra, askedAt: new Date().toISOString(), answer: null }];
   return n;
 }
 
@@ -195,7 +199,7 @@ export function step(cfg, task = readTask(cfg)) {
   const split = planOutcome(task);
   if (split?.redo) return { name: 'plan', next: `The client asked for another split: "${split.redo}". Propose it again: quality-gate task plan --story "<title>" --accept "<how they check it>" --story …` };
   if (split?.stories) return { name: 'split', next: 'The client validated the split. Start its first story: quality-gate task start --next' };
-  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first. A vague request, or one over several features, is split first: quality-gate task plan --story "<title>" --accept "<…>" --story …' };
+  if (!task.kind) return { name: 'classify', next: 'Classify it: quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse, or: nothing>" --accept "<how the client will check it is done, in their words>" --example "<one situation and the result wanted: the first test>". You are the dev, the person who launched you is the client: if the acceptance is unclear, ask them first. A vague request, or one over several features, is split first: quality-gate task plan --story "<title>" --accept "<…>" --story …' };
   const corrected = correctedAcceptance(task);
   if (corrected) return { name: 'acceptance', next: `The client corrected the acceptance: "${corrected}". Classify again with their words: quality-gate task classify ${task.kind} --existing "${task.existing}" --accept "<their criterion>".` };
   if (task.kind !== 'no-rule') {
@@ -378,20 +382,22 @@ export default async function task(cfg, [sub, ...rest]) {
   if (!current) throw new Error(`No task open. ${step(cfg, null).next}`);
   if (sub === 'classify') {
     const kind = rest[0];
-    const { existing = '', accept = current.story?.accept ?? '' } = flags(rest.slice(1));
+    const { existing = '', accept = current.story?.accept ?? '', example = '' } = flags(rest.slice(1));
     if (!KINDS.includes(kind)) throw new Error(`Kind must be one of: ${KINDS.join(', ')}`);
     if (!existing) throw new Error('Say what already exists and what you reuse: --existing "<…>" (or --existing "nothing").');
     if (!accept) throw new Error('Say how the client will check it is done, in their words: --accept "<…>". If you do not know, ask the person who launched you before going on.');
+    // The agent proposes the first example; the client only validates or corrects it.
+    if (!example && !lastOf(current, 'example')) throw new Error('Propose one concrete example of the acceptance, which becomes the first test: --example "<a situation and the result wanted, in the client\'s words>". The client validates or corrects it.');
     Object.assign(current, { kind, existing, accept });
     const words = ASK[cfg.docs?.lang] ?? ASK.en;
     // A story's acceptance was validated with the split: asked again only when the agent changed it.
     const asked = current.story?.accept === accept ? [] : [{ kind: 'accept', question: words.accept(accept) }];
-    if (!lastOf(current, 'example')) asked.push({ kind: 'example', question: words.example });
-    for (const a of asked) a.n = addQuestion(cfg, current, a.kind, a.question);
+    if (!lastOf(current, 'example')) asked.push({ kind: 'example', question: words.example(example), proposal: example });
+    for (const a of asked) a.n = addQuestion(cfg, current, a.kind, a.question, a.proposal ? { proposal: a.proposal } : {});
     saveTask(cfg, current);
     log(cfg, `classify ${kind} existing=${JSON.stringify(existing)} accept=${JSON.stringify(accept)}`);
     await emit(cfg, current, { type: 'classify', step: step(cfg, current).name, data: { kind, existing, accept } });
-    for (const a of asked) await emit(cfg, current, { type: 'ask', text: a.question, data: { n: a.n, kind: a.kind } });
+    for (const a of asked) await emit(cfg, current, { type: 'ask', text: a.question, data: { n: a.n, kind: a.kind, ...(a.proposal ? { proposal: a.proposal } : {}) } });
     console.log(`Classified: ${kind}. The client confirms it before any test:\n${asked.map((a) => `  #${a.n} ${a.question}`).join('\n')}\nNext: ${step(cfg, current).next}`);
     return true;
   }

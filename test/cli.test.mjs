@@ -240,9 +240,9 @@ function tddProject() {
 }
 /** Classifies the task; the client (in the session) confirms the acceptance and gives an example. */
 function classify(root, ...args) {
-  const r = gate(root, 'task', 'classify', ...args);
+  const r = gate(root, 'task', 'classify', ...args, ...(args.includes('--example') ? [] : ['--example', '1 and 2 show 3']));
   const task = JSON.parse(readFileSync(join(root, '.quality/task.json'), 'utf8'));
-  for (const q of (task.questions ?? []).filter((x) => x.answer == null && x.kind)) gate(root, 'task', 'answer', String(q.n), q.kind === 'accept' ? 'yes' : '1 and 2 show 3');
+  for (const q of (task.questions ?? []).filter((x) => x.answer == null && x.kind)) gate(root, 'task', 'answer', String(q.n), 'yes');
   return r;
 }
 const hookWrite = (root, file) => spawnSync(process.execPath, [CLI, 'hook', 'before-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, file) } }) });
@@ -441,12 +441,12 @@ test('TDD: tests refactored after a green go back to green without a red, a new 
   assert.match(gate(root, 'task', 'green').stderr, /changed outside the editor|a new test asks for code/);
 });
 
-test('agile: the client confirms the acceptance and gives an example before any test is written', () => {
+test('agile: the client confirms the acceptance and the example before any test is written', () => {
   const root = tddProject();
   gate(root, 'task', 'start', 'add two numbers');
-  const c = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  const c = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '2 and 3 show 5');
   assert.match(c.stdout, /#1 [^\n]*the sum shows/);
-  assert.match(c.stdout, /#2 [^\n]*example/);
+  assert.match(c.stdout, /#2 [^\n]*example[^\n]*2 and 3 show 5/);
   assert.match(hookWrite(root, 'src/core/add.test.ts').stderr, /step "question"/, 'no test before the client answers');
   gate(root, 'task', 'answer', '1', 'no: the sum and the difference');
   gate(root, 'task', 'answer', '2', '2 and 3 show 5 and -1');
@@ -570,7 +570,7 @@ test('live: steps and written lines reach the client, and only the client answer
     spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'index'], { cwd: root });
     spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/shop.git'], { cwd: root });
     await run(root, ['task', 'start', 'add']);
-    await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows']);
+    await run(root, ['task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '1 and 2 show 3']);
     await run(root, ['task', 'ask', 'round the sum?']);
     const self = await run(root, ['task', 'answer', '1', 'yes']);
     assert.equal(self.status, 2);
@@ -579,7 +579,7 @@ test('live: steps and written lines reach the client, and only the client answer
     assert.match(task, /^\d{4}-.+-[0-9a-f]{6}$/, 'a task id parallel sessions cannot share');
     // The gate asked the client to confirm the acceptance (#1) and to give an example (#2); the agent asked #3.
     answers.push({ task, n: 1, answer: 'oui', by: 'Naris', at: new Date().toISOString() });
-    answers.push({ task, n: 2, answer: '1 and 2 show 3', by: 'Naris', at: new Date().toISOString() });
+    answers.push({ task, n: 2, answer: 'oui', by: 'Naris', at: new Date().toISOString() });
     answers.push({ task, n: 3, answer: 'no, exact', by: 'Naris', at: new Date().toISOString() });
     const waited = await run(root, ['task', 'wait', '1']);
     assert.equal(waited.status, 0, waited.stderr);
@@ -588,6 +588,7 @@ test('live: steps and written lines reach the client, and only the client answer
     await run(root, ['hook', 'after-edit'], JSON.stringify({ tool_input: { file_path: join(root, 'src/core/add.test.ts') } }));
     assert.deepEqual(events.map((e) => e.type), ['start', 'classify', 'ask', 'ask', 'ask', 'write']);
     assert.deepEqual(events.filter((e) => e.type === 'ask').map((e) => e.data.kind), ['accept', 'example', undefined]);
+    assert.equal(events.filter((e) => e.type === 'ask')[1].data.proposal, '1 and 2 show 3', 'the live view shows the example to validate');
     assert.ok(events.every((e) => e.task === task && e.request === 'add'));
     assert.deepEqual(events[5].diff, [{ t: '+', n: 1, text: "import { add } from './add';" }]);
     assert.ok(events[5].agent.where, 'says where the agent runs');
@@ -1098,4 +1099,28 @@ test('size: files, modules and dependencies pulled from the remote during a task
   const done = gate(root, 'task', 'done', '--refactored', 'nothing to refactor');
   assert.doesNotMatch(done.stderr, /too big/);
   assert.equal(done.status, 0, done.stderr);
+});
+
+test('classify: the agent proposes the first example, the client validates it in one word or corrects it', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add');
+  const missing = gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /--example/);
+  gate(root, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '1 and 2 show 3');
+  const example = taskJson(root).questions.find((q) => q.kind === 'example');
+  assert.match(example.question, /1 and 2 show 3/);
+  gate(root, 'task', 'answer', String(taskJson(root).questions.find((q) => q.kind === 'accept').n), 'yes');
+  gate(root, 'task', 'answer', String(example.n), 'oui');
+  assert.match(gate(root, 'task', 'status').stdout, /Example: 1 and 2 show 3/, 'validated: the proposal is the first test');
+  const corrected = tddProject();
+  gate(corrected, 'task', 'start', 'add');
+  classify(corrected, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '1 and 2 show 3');
+  const q = taskJson(corrected).questions.find((x) => x.kind === 'example');
+  assert.equal(q.answer, 'yes');
+  const again = tddProject();
+  gate(again, 'task', 'start', 'add');
+  gate(again, 'task', 'classify', 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows', '--example', '1 and 2 show 3');
+  for (const x of taskJson(again).questions) gate(again, 'task', 'answer', String(x.n), x.kind === 'accept' ? 'yes' : '2 and 2 show 4');
+  assert.match(gate(again, 'task', 'status').stdout, /Example: 2 and 2 show 4/, 'corrected: the client\'s words are the first test');
 });

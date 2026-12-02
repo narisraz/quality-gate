@@ -10,10 +10,10 @@ screen: \`npx quality-gate task wait\`). Fast, reliable delivery in small tasks.
    A vague request, or one over several features: split it first into small stories the client validates,
    \`npx quality-gate task plan --story "<title>" --accept "<how they check it>" [--touches "<modules>"] --story …\`,
    then \`npx quality-gate task start --next\` for each story, delivered and shown before the next.
-2. Classify it: \`npx quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"\`.
+2. Classify it: \`npx quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>" --example "<one situation and the result wanted>"\`: the client validates or corrects your example, the first test.
    A rule that changes or appears is written first and validated by the human BEFORE any code.
-   The client then confirms that criterion and gives one concrete example (asked by the gate itself): no test
-   before their answer, and their example is the first test. A corrected criterion means classify again.
+   The client then confirms that criterion and your example (asked by the gate itself), or corrects them: no test
+   before their answer, and the validated example is the first test. A corrected criterion means classify again.
 3. TDD, one small step at a time: write a failing test, prove it with \`npx quality-gate task red\`, write the
    MINIMUM production code that makes it pass, then \`npx quality-gate task green\`. More behaviour = a new
    failing test first. Never write production code that no test asks for: closing the task refuses added

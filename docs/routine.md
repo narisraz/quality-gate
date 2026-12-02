@@ -33,10 +33,10 @@ Starts the next story of the validated split, its acceptance already validated; 
 ### Classify
 
 ```sh
-quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>"
+quality-gate task classify <rule-change|new-rule|no-rule> --existing "<what you reuse>" --accept "<how the client checks it>" --example "<situation and result wanted>"
 ```
 
-The client is asked to confirm the acceptance ("yes", or a correction: then classify again) and to give one concrete example, which becomes the first test; no test is written before both answers.
+The agent proposes one concrete example of the acceptance. The client confirms the acceptance ("yes", or a correction: then classify again) and the example ("yes", or their own), which becomes the first test; no test is written before both answers.
 
 ### 2. Validate the rule
 
