@@ -99,7 +99,7 @@ export async function catchUp(cfg, task) {
   const changed = changedFiles(cfg, task.base).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
   // Code the task already wrote but whose content was never recorded (a task from before this check): taken as seen.
   for (const f of changed) if (!(f in task.shas) && task.coreWritten?.includes(f)) task.shas[f] = contentSha(cfg, f);
-  const unseen = changed.filter((f) => contentSha(cfg, f) !== task.shas[f]);
+  const unseen = changed.filter((f) => contentSha(cfg, f) !== task.shas[f] && !pulled(cfg, task.base, f));
   const refusals = [];
   for (const f of unseen) {
     const refused = isSource(cfg, f) ? beforeWrite(cfg, join(cfg.root, f)) : null;
@@ -109,6 +109,15 @@ export async function catchUp(cfg, task) {
   }
   const checks = unseen.some((f) => isSource(cfg, f)) ? await writeChecks(cfg) : [];
   return { refusals, checks };
+}
+/**
+ * A file as another session pushed it: unchanged since HEAD, and the last commit that changed it since the task began
+ * is on a remote branch (a pull or a merge brought it). A commit made here and not pushed is still the task's own write.
+ */
+function pulled(cfg, base, file) {
+  if (git(cfg, 'diff', '--quiet', 'HEAD', '--', file).status !== 0) return false;
+  const last = git(cfg, 'log', '-1', '--format=%H', `${base}..HEAD`, '--', file).stdout.trim();
+  return !!last && git(cfg, 'branch', '-r', '--contains', last).stdout.trim() !== '';
 }
 /**
  * After a shell command (`hook after-shell`): what it wrote goes through the same gate as an edit. During a task,

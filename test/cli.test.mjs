@@ -1053,3 +1053,29 @@ test('loops: loops.paths limits the check to the code that handles the input, sm
   assert.match(r.stderr, /src\/api\/join\.ts:1/);
   assert.doesNotMatch(r.stderr, /screen/);
 });
+
+test('after-shell hook: code pulled from the remote during a task was not written by the task, a local commit still was', () => {
+  const root = tddProject();
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' });
+  const remote = mkdtempSync(join(tmpdir(), 'qg-remote-'));
+  git(remote, 'init', '-q', '--bare', '-b', 'main');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', '-q', 'origin', 'HEAD:main');
+  git(root, 'branch', '-q', '--set-upstream-to=origin/main');
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  const other = mkdtempSync(join(tmpdir(), 'qg-other-'));
+  git(other, 'clone', '-q', remote, '.');
+  mkdirSync(join(other, 'src/core'), { recursive: true });
+  writeFileSync(join(other, 'src/core/mul.ts'), 'export const mul = (a: number, b: number) => a * b;\n');
+  git(other, 'add', '-A'); git(other, 'commit', '-qm', 'mul'); git(other, 'push', '-q', 'origin', 'HEAD:main');
+  const p = git(root, 'pull', '-q', '--no-rebase', 'origin', 'main'); assert.equal(p.status, 0, p.stderr);
+  assert.ok(existsSync(join(root, 'src/core/mul.ts')), 'pulled');
+  const pulled = afterShell(root);
+  assert.equal(pulled.status, 0, pulled.stderr);
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'add');
+  const committed = afterShell(root);
+  assert.equal(committed.status, 2);
+  assert.match(committed.stderr, /src\/core\/add\.ts changed outside the editor/);
+});
