@@ -153,7 +153,7 @@ is the refactor's job and the client's remarks.
 
 To catch added code that no test runs, give a coverage command that writes an lcov report:
 `"tests": { "core": ["packages/domain/src"], "command": "pnpm test", "coverage": { "command": "pnpm test:coverage", "lcov": "coverage/lcov.info" } }`.
-On a large suite, `"focus"` runs only the task's own test files at red and green (`{tests}` is replaced by them),
+On a large suite, `"focus"` runs only the task's own test files at red and green (`{tests}` is replaced by their absolute paths; a focused run that runs no test falls back on the whole suite),
 and `"coverage": { …, "focus": "<coverage command with {tests}>" }` lets each green already list the added lines
 no test of the task runs. Each green also runs the refactor checks of done (lint, copies, reuse…) and prints what
 done would refuse, to fix in the refactor while the code is fresh. With a coverage command, done runs the whole

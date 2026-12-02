@@ -349,7 +349,7 @@ function focusProject(extra = {}) {
   const root = tddProject();
   const cfg = JSON.parse(readFileSync(join(root, 'quality.config.json'), 'utf8'));
   writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ ...cfg, ...extra, tests: { ...cfg.tests, focus: 'node run-focus.mjs {tests}', ...extra.tests } }));
-  writeFileSync(join(root, 'run-focus.mjs'), "import { appendFileSync, existsSync, readFileSync } from 'node:fs';\nappendFileSync('focus.log', process.argv.slice(2).join(' ') + '\\n');\nprocess.exit(existsSync('src/core/add.ts') && readFileSync('src/core/add.ts', 'utf8').includes('add') ? 0 : 1);\n");
+  writeFileSync(join(root, 'run-focus.mjs'), "import { appendFileSync, existsSync, readFileSync } from 'node:fs';\nappendFileSync('focus.log', process.argv.slice(2).join(' ') + '\\n');\nconst ok = existsSync('src/core/add.ts') && readFileSync('src/core/add.ts', 'utf8').includes('add');\nconsole.log(ok ? 'Tests  1 passed (1)' : 'Tests  1 failed (1)');\nprocess.exit(ok ? 0 : 1);\n");
   writeFileSync(join(root, 'run-tests.mjs'), `import { appendFileSync } from 'node:fs';\nappendFileSync('full.log', 'run\\n');\n${readFileSync(join(root, 'run-tests.mjs'), 'utf8')}`);
   return root;
 }
@@ -364,11 +364,21 @@ test('focus: red and green run only the tests of the task, the whole suite runs 
   hookWrite(root, 'src/core/add.ts');
   writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
   assert.equal(gate(root, 'task', 'green').status, 0);
-  assert.deepEqual(runsOf(root, 'focus.log'), ['src/core/add.test.ts', 'src/core/add.test.ts']);
+  assert.deepEqual(runsOf(root, 'focus.log'), [join(root, 'src/core/add.test.ts'), join(root, 'src/core/add.test.ts')], 'absolute paths: each package of a monorepo finds its own');
   assert.deepEqual(runsOf(root, 'full.log'), [], 'the whole suite waits for done');
   const done = gate(root, 'task', 'done', '--refactored', 'none');
   assert.equal(done.status, 0, done.stderr);
   assert.deepEqual(runsOf(root, 'full.log'), [], 'with coverage, the coverage run is the whole suite: not run twice');
+});
+
+test('focus: a focused run that finds no test is not a green, the whole suite runs instead', () => {
+  const root = focusProject();
+  writeFileSync(join(root, 'run-focus.mjs'), "console.log('No test files found, exiting with code 0');\n");
+  gate(root, 'task', 'start', 'add');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  assert.equal(gate(root, 'task', 'red').status, 0, 'the whole suite fails: red');
+  assert.deepEqual(runsOf(root, 'full.log'), ['run']);
 });
 
 test('focus: without coverage, done runs the whole suite', () => {

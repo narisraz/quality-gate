@@ -11,8 +11,10 @@ const REFACTOR_CHECKS = ['lint', 'deps', 'dup', 'reuse', 'knowledge', 'constants
 
 export const git = (cfg, ...args) => spawnSync('git', args, { cwd: cfg.root, encoding: 'utf8' });
 
-/** `{tests}` in a focus command → the task's test files, quoted. */
-export const focused = (template, files) => template.replaceAll('{tests}', files.map((f) => `'${f.replaceAll("'", "'\\''")}'`).join(' '));
+/** `{tests}` in a focus command → the task's test files, absolute (each package of a monorepo finds its own), quoted. */
+export const focused = (cfg, template, files) => template.replaceAll('{tests}', files.map((f) => `'${join(cfg.root, f).replaceAll("'", "'\\''")}'`).join(' '));
+/** A run that passed without running a single test (vitest's « Tests  N passed »): it says nothing. */
+const ranNothing = (r, out) => r.status === 0 && !/\b[1-9]\d* passed\b/.test(out);
 
 /**
  * Runs the project's tests; returns { ok, tail }. Given the task's test files and `tests.focus` (a command with
@@ -25,10 +27,11 @@ export function runTests(cfg, only = []) {
     const ready = spawnSync(cfg.tests.ready, { cwd: cfg.root, shell: true, encoding: 'utf8' });
     if (ready.status !== 0) throw new Error(`The tests cannot run here (tests.ready failed), so red or green would mean nothing:\n${`${ready.stdout}${ready.stderr}`.trim().split('\n').slice(-10).join('\n')}`);
   }
-  const command = cfg.tests.focus && only.length ? focused(cfg.tests.focus, only) : cfg.tests.command;
-  const r = spawnSync(command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
-  const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-25).join('\n');
-  return { ok: r.status === 0, tail };
+  const run = (command) => { const r = spawnSync(command, { cwd: cfg.root, shell: true, encoding: 'utf8' }); return { r, out: `${r.stdout ?? ''}${r.stderr ?? ''}` }; };
+  let { r, out } = run(cfg.tests.focus && only.length ? focused(cfg, cfg.tests.focus, only) : cfg.tests.command);
+  // A focused run that found none of the task's tests is not a red nor a green: the whole suite decides.
+  if (cfg.tests.focus && only.length && ranNothing(r, out)) ({ r, out } = run(cfg.tests.command));
+  return { ok: r.status === 0, tail: out.trim().split('\n').slice(-25).join('\n') };
 }
 
 /** What the refactor checks still find (lint limits, dependencies, copies, reuse, knowledge, constants). */
@@ -81,7 +84,7 @@ export function uncoveredLines(cfg, task, { focus = false } = {}) {
   const cov = cfg.tests?.coverage;
   if (!cov?.command || !cov?.lcov || !task.coreWritten?.length) return [];
   if (focus && !(cov.focus && task.testsWritten?.length)) return [];
-  const command = focus ? focused(cov.focus, task.testsWritten) : cov.command;
+  const command = focus ? focused(cfg, cov.focus, task.testsWritten) : cov.command;
   const r = spawnSync(command, { cwd: cfg.root, shell: true, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`The ${focus ? 'focused ' : ''}coverage command failed (a failing test fails it too):\n${`${r.stdout}${r.stderr}`.trim().split('\n').slice(-15).join('\n')}`);
   const hits = readLcov(cfg, cov.lcov);
