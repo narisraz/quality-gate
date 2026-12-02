@@ -884,6 +884,17 @@ test('known clones follow a renamed file and a file split in the same commit, wi
   assert.deepEqual(followMoves(known, found, untouched), known, 'a file still in place keeps its own pairs');
 });
 
+test('a known clone handed by jscpd to another pair once a file moved stays known, the total never grows', async () => {
+  const { followReattributions } = await import(new URL('../src/checks/dup.mjs', import.meta.url).href);
+  const known = { 'a.ts <> j.ts': 1, 'k.ts <> x.ts': 2 };
+  // a.ts's block now meets the moved m/s.ts before j.ts; the copy in k.ts is new.
+  const found = new Map([['a.ts <> m/s.ts', 1], ['k.ts <> x.ts', 2], ['k.ts <> m/s.ts', 1]]);
+  const changes = { left: new Set(['m/s.ts']), added: new Set(['m/s.ts']) };
+  assert.deepEqual(followReattributions(known, found, changes), { 'a.ts <> m/s.ts': 1, 'k.ts <> x.ts': 2 });
+  const untouched = { left: new Set(), added: new Set() };
+  assert.deepEqual(followReattributions(known, found, untouched), known, 'without a touched file, nothing is handed over');
+});
+
 test('known debt follows a part extracted from a file that stays (modified, its part in a new file)', async () => {
   const lint = await import(new URL('../src/checks/lint.mjs', import.meta.url).href);
   const dup = await import(new URL('../src/checks/dup.mjs', import.meta.url).href);

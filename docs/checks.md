@@ -22,6 +22,10 @@ On an existing project, `quality-gate init` records today's debt once (lint, dup
 writes the catalog. Every check is then a **ratchet**: that debt sits in the project's state folder and may only
 shrink (`--shrink` after fixing). New code cannot be worse than existing code, and nothing needs fixing on day one.
 
+Known debt follows a file moved or split in the same commit (staged changes). For duplication, jscpd gives a block
+found in several files to the pair of files it meets first, in path order: once a file moves, a known clone can land
+on another pair that shares one of its files. That pair takes the clone the other one lost, so the total never grows.
+
 ## Where to run it
 
 - **Before every commit**: a git hook running `quality-gate check --fast`.

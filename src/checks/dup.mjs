@@ -4,7 +4,9 @@
  * (the same tokens), and similar copies (`--similarity`: two functions whose syntax trees are mostly the same once
  * local names and literals are blanked out, i.e. a copy changed a little). Constructors are left out of the similar
  * ones: dependency injection makes them all look alike.
- * A file moved or split in the same commit keeps its known pairs (staged changes).
+ * A file moved or split in the same commit keeps its known pairs (staged changes). jscpd attributes a block found in
+ * several files to the pair it meets first, in path order: moving a file can hand a known clone to another pair that
+ * shares one of its files, so a pair that lost clones gives them to such a pair, when the commit touches it.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,6 +39,30 @@ export function followMoves(known, found, { renames, left, added }) {
   return next;
 }
 
+/**
+ * Known clones handed to another pair by jscpd once files moved: a pair found more often than known takes the clones
+ * a known pair lost (found less often), when both share a file and the commit touches a file of the pair that grows.
+ */
+export function followReattributions(known, found, { left, added }) {
+  const next = { ...known };
+  const touched = (f) => left.has(f) || added.has(f);
+  const lost = (k) => next[k] - (found.get(k) ?? 0);
+  for (const [k, n] of found) {
+    const sides = k.split(' <> ');
+    if (!sides.some(touched)) continue;
+    for (const d of Object.keys(next)) {
+      const excess = n - (next[k] ?? 0);
+      if (excess <= 0) break;
+      if (d === k || lost(d) <= 0 || !d.split(' <> ').some((f) => sides.includes(f))) continue;
+      const moved = Math.min(excess, lost(d));
+      next[k] = (next[k] ?? 0) + moved;
+      next[d] -= moved;
+      if (!next[d]) delete next[d];
+    }
+  }
+  return next;
+}
+
 export default function dup(cfg, { shrink, args = [] } = {}) {
   const KNOWN = cfg.statePath('known-clones.json');
   const init = args.includes('--init');
@@ -60,8 +86,9 @@ export default function dup(cfg, { shrink, args = [] } = {}) {
     console.log(`Baseline created: ${count.size} known file pairs in ${cfg.stateRel('known-clones.json')}.`);
   }
   const recorded = existsSync(KNOWN) ? JSON.parse(readFileSync(KNOWN, 'utf8')) : {};
-  const known = Object.keys(recorded).length ? followMoves(recorded, count, stagedChanges(cfg.root)) : recorded;
-  if (Object.keys(known).some((k) => !(k in recorded))) {
+  const changes = stagedChanges(cfg.root);
+  const known = Object.keys(recorded).length ? followReattributions(followMoves(recorded, count, changes), count, changes) : recorded;
+  if (Object.keys(known).some((k) => known[k] !== recorded[k]) || Object.keys(recorded).some((k) => !(k in known))) {
     writeFileSync(KNOWN, JSON.stringify(Object.fromEntries(Object.entries(known).sort()), null, 2) + '\n');
     console.log(`Baseline: known pairs follow the moved or split files in ${cfg.stateRel('known-clones.json')} (stage the file).`);
   }
