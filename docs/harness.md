@@ -38,6 +38,9 @@ The routine is not left to memory. Five Claude Code hooks, committed in the proj
   project itself to the project's hooks, so nothing is checked twice. A shell command may write in a project other than
   the folder the hook is told (`cd ../app && …`), so `after-shell` also runs in every project where a task was started
   in a Claude Code session and is still open (remembered in `~/.quality-gate/tasks.json`).
+- After a green, a test changed and still passing is a refactor of the tests only when it adds no test case
+  (`it(`, `test(`): a new case asks for behaviour, so `task green` refuses it. It is proven by `task red`, or, for
+  code already written, by `task guard` (a planted bug the tests must catch, listed in the journal).
 - A file a step of the task (`red`, `green`, `status`, `done`) is the first to see was written where no hook saw it:
   `task done` names it ("No hook saw") and the journal lists it.
 - With the live view on, the client can select lines of the task's code and leave a remark. The next file the

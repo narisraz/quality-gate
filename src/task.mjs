@@ -163,6 +163,19 @@ function tooBig(cfg, { files, modules }) {
 }
 const sizeLine = ({ files, modules }) => `${modules.length} modules, ${files.length} files`;
 
+/** Test cases per test file of the task (`it(`, `test(`, `.each`): a new one asks for behaviour, a reworded one does not. */
+const CASE = /\b(?:it|test)(?:\.(?:each|only|concurrent)\b[^(]*\([^)]*\))?\s*\(/g;
+function testCases(cfg, files) {
+  return Object.fromEntries((files ?? []).map((f) => [f, existsSync(join(cfg.root, f)) ? (readFileSync(join(cfg.root, f), 'utf8').match(CASE) ?? []).length : 0]));
+}
+/** The test files with more cases than at the last proof (red, green or guard). */
+function newCases(cfg, task) {
+  // A task started before cases were counted has nothing to compare with.
+  if (!task.cases) return [];
+  const before = task.cases;
+  return Object.entries(testCases(cfg, task.testsWritten)).filter(([f, n]) => n > (before[f] ?? 0)).map(([f]) => f);
+}
+
 /** Stops on a refused write; tells the check failures, which the refactor must fix. */
 function stopOn({ refusals, checks }) {
   if (refusals.length) throw new Error(`${refusals.join('\n')}\nUndo it (git checkout -- <file>), then write it again once the step allows it.`);
@@ -340,7 +353,7 @@ async function guard(cfg, current, { file = '', find = '', plant = '' }) {
   }
   if (r.ok) throw new Error(`With "${find}" → "${plant}" in ${file}, the tests still pass: they do not guard this code. Strengthen them, then plant the bug again.`);
   current.guards = [...(current.guards ?? []), { file, find, plant }];
-  Object.assign(current, { phase: 'green', wasGreen: true });
+  Object.assign(current, { phase: 'green', wasGreen: true, cases: testCases(cfg, current.testsWritten) });
   saveTask(cfg, current);
   log(cfg, `guard ${file} ${JSON.stringify(find)} -> ${JSON.stringify(plant)}`);
   await emit(cfg, current, { type: 'guard', step: 'refactor', file, text: `${find} → ${plant}`, data: { find, plant } });
@@ -526,10 +539,13 @@ export default async function task(cfg, [sub, ...rest]) {
     const testRefactor = current.phase === 'test' && (current.wasGreen || current.coreWritten?.length > 0);
     if (!['red', 'green'].includes(current.phase) && !testRefactor) throw new Error(`The task is at step "${step(cfg, current).name}". ${step(cfg, current).next}`);
     stopOn(await catchUp(cfg, current));
+    const added = testRefactor ? newCases(cfg, current) : [];
+    if (added.length) throw new Error(`A new test since the last green (${added.join(', ')}) asks for behaviour, and it was never seen failing: prove it with quality-gate task red (undo the code it asks for first). For code already written, prove the test guards it with a planted bug: quality-gate task guard --file <core file> --find "<exact text>" --plant "<the bug>"`);
     const r = runTests(cfg, current.testsWritten);
     if (!r.ok) throw new Error(testRefactor ? `The tests changed and fail: a new test asks for code, prove it with quality-gate task red first.\n${r.tail}` : `Still red:\n${r.tail}`);
     current.wasGreen = true;
     current.phase = 'green';
+    current.cases = testCases(cfg, current.testsWritten);
     saveTask(cfg, current);
     log(cfg, 'green');
     await emit(cfg, current, { type: 'green', step: 'refactor' });

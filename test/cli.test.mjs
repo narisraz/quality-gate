@@ -1436,3 +1436,40 @@ test('harness: in a session opened in a parent folder, a shell command run from 
   assert.equal(done.status, 0, done.stderr);
   assert.doesNotMatch(done.stdout, /No hook saw/);
 });
+
+/** A task gone through red and green once: add.ts exists and its test has one case. */
+function greenTask() {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add two numbers');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.test.ts'), "test('1 and 2 make 3', () => {});\n");
+  gate(root, 'task', 'red');
+  hookWrite(root, 'src/core/add.ts');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  assert.equal(gate(root, 'task', 'green').status, 0);
+  return root;
+}
+
+test('TDD: after green, a new test case never seen red cannot pass as a refactor of the tests', () => {
+  const root = greenTask();
+  // Code first, during the refactor, then its test: the test never failed. Each write goes through its hooks.
+  const edit = (file, text) => {
+    hookWrite(root, file);
+    writeFileSync(join(root, file), text);
+    spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ tool_input: { file_path: join(root, file) } }) });
+  };
+  edit('src/core/add.ts', 'export const add = (a: number, b: number) => a + b;\nexport const twice = (a: number) => add(a, a);\n');
+  edit('src/core/add.test.ts', "test('1 and 2 make 3', () => {});\ntest('twice 2 makes 4', () => {});\n");
+  const green = gate(root, 'task', 'green');
+  assert.equal(green.status, 2, 'a new case asks for behaviour');
+  assert.match(green.stderr, /new test[\s\S]*task red[\s\S]*task guard/);
+});
+
+test('TDD: after green, tests reworded with no new case are a refactor of the tests', () => {
+  const root = greenTask();
+  hookWrite(root, 'src/core/add.test.ts');
+  writeFileSync(join(root, 'src/core/add.test.ts'), "test('one and two make three', () => {});\n");
+  const green = gate(root, 'task', 'green');
+  assert.equal(green.status, 0, green.stderr);
+});
