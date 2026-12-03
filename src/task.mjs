@@ -380,6 +380,12 @@ async function splitInto(cfg, current) {
   return story;
 }
 
+/** The request of `task start`: its words, never the flags written after them. */
+function requestOf(args) {
+  const flag = args.findIndex((a) => a.startsWith('--'));
+  return (flag < 0 ? args : args.slice(0, flag)).join(' ').trim();
+}
+
 /** The steps that move the task on: each needs the hooks running, or a write could skip them unseen. */
 const GATED = ['start', 'classify', 'plan', 'guard', 'red', 'green', 'done'];
 
@@ -388,7 +394,7 @@ export default async function task(cfg, [sub, ...rest]) {
   const off = GATED.includes(sub) ? hooksOff(cfg) : null;
   if (off) {
     // Shown to the client: on the open task, or, for a start refused, under the request (one line per session).
-    const shown = current ?? { id: `hooks-off-${sessionOf()}`, request: rest.join(' ').trim() };
+    const shown = current ?? { id: `hooks-off-${sessionOf()}`, ...(sub === 'start' ? { request: requestOf(rest) } : {}) };
     await emit(cfg, shown, { type: 'hooks-off', text: off });
     throw new Error(off);
   }
@@ -398,7 +404,7 @@ export default async function task(cfg, [sub, ...rest]) {
     console.log(`Story ${story.n}/${story.of}: ${story.title} (from "${story.parent}")`);
   }
   if (sub === 'start') {
-    const request = story ? story.title : rest.join(' ').trim();
+    const request = story ? story.title : requestOf(rest);
     if (!request) throw new Error('Usage: quality-gate task start "<the request in a few words>"');
     if (current && !story) throw new Error(`A task is already open in this folder: "${current.request}". Close it first (quality-gate task done), or, for a session working in parallel, use its own git worktree: git worktree add ../<name> -b <branch>`);
     await context(cfg, request);

@@ -1473,3 +1473,31 @@ test('TDD: after green, tests reworded with no new case are a refactor of the te
   const green = gate(root, 'task', 'green');
   assert.equal(green.status, 0, green.stderr);
 });
+
+test('harness: a step refused with no task open is shown under a readable title, never under its command line', async () => {
+  const { createServer } = await import('node:http');
+  const events = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.method === 'POST' && req.url === '/live/events') events.push(JSON.parse(body));
+      if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"answers":[],"remarks":[]}');
+      res.writeHead(200).end('{}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const { spawn } = await import('node:child_process');
+  const run = (root, args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env: { ...ENV, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'off', QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' } });
+    p.stdin.end('');
+    p.on('close', ok);
+  });
+  try {
+    const root = tddProject();
+    await run(root, ['task', 'classify', 'no-rule', '--existing', 'CarteOption', '--accept', 'it shows', '--example', 'same screen']);
+    await run(root, ['task', 'start', 'Move CarteOption to its file', '--accept', 'same screen']);
+    const titles = events.filter((e) => e.type === 'hooks-off').map((e) => e.request);
+    assert.deepEqual(titles, [undefined, 'Move CarteOption to its file']);
+  } finally { server.close(); }
+});
