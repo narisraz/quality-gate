@@ -1,0 +1,8 @@
+{
+  "id": "quality-gate",
+  "name": "quality-gate",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}
