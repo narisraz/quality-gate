@@ -15,15 +15,22 @@ import { relative, resolve } from 'node:path';
 import { routine } from './routine.mjs';
 import { afterShell, beforeWrite, openQuestions, openRemarks, readTask, remarkLine, sendWrite, step, syncAnswers, syncRemarks, waiting, writeChecks } from './task.mjs';
 import { emit, liveOf } from './live.mjs';
+import { recordHook } from './harness.mjs';
 
-export default async function hook(cfg, which) {
+/** What Claude Code hands the hook on stdin (the session, the tool and its input), or {}. */
+export function hookInput() {
+  if (process.stdin.isTTY) return {};
+  try { return JSON.parse(readFileSync(0, 'utf8')) ?? {}; } catch { return {}; }
+}
+
+export default async function hook(cfg, which, input = hookInput()) {
+  recordHook(cfg, input);
   if (which === 'session-start') {
     console.log(`${routine(cfg)}\n\nCurrent task step: ${step(cfg).name}. ${step(cfg).next}`);
     return true;
   }
   if (which === 'before-edit') {
-    let file = '';
-    try { file = JSON.parse(readFileSync(0, 'utf8'))?.tool_input?.file_path ?? ''; } catch { /* no input */ }
+    const file = input.tool_input?.file_path ?? '';
     if (!file) return true;
     await syncAnswers(cfg);
     const refused = beforeWrite(cfg, resolve(cfg.root, file));
@@ -33,8 +40,7 @@ export default async function hook(cfg, which) {
     process.exit(2);
   }
   if (which === 'after-edit') {
-    let file = '';
-    try { file = JSON.parse(readFileSync(0, 'utf8'))?.tool_input?.file_path ?? ''; } catch { /* no input */ }
+    const file = input.tool_input?.file_path ?? '';
     const task = readTask(cfg);
     if (file && task) {
       const rel = relative(cfg.root, resolve(cfg.root, file));

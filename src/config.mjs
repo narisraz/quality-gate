@@ -47,12 +47,14 @@ export const DEFAULTS = {
   fast: ['rules', 'lint', 'reuse', 'knowledge', 'catalog'],
 };
 
-function findRoot(from) {
+/** The nearest folder from `from` up that holds a quality.config.json, or null. */
+export function projectRoot(from) {
   for (let dir = resolve(from); ; dir = dirname(dir)) {
     if (existsSync(join(dir, 'quality.config.json'))) return dir;
-    if (dirname(dir) === dir) return resolve(from);
+    if (dirname(dir) === dir) return null;
   }
 }
+const findRoot = (from) => projectRoot(from) ?? resolve(from);
 
 export function loadConfig(cwd = process.cwd()) {
   const root = findRoot(cwd);

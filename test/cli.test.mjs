@@ -21,8 +21,8 @@ function project(files) {
   mkdirSync(join(root, 'quality'), { recursive: true });
   return root;
 }
-// The tests never reach a real live view, whatever the machine's environment says.
-const { QUALITY_GATE_LIVE_URL, QUALITY_GATE_LIVE_TOKEN, ...ENV } = process.env;
+// The tests never reach a real live view, and run outside any Claude Code session, whatever the machine's environment says.
+const { QUALITY_GATE_LIVE_URL, QUALITY_GATE_LIVE_TOKEN, CLAUDECODE, CLAUDE_CODE_SESSION_ID, ...ENV } = process.env;
 const gate = (root, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf8', env: ENV });
 
 test('a clean project passes once its catalog is written', () => {
@@ -639,7 +639,7 @@ test('live: steps and written lines reach the client, and only the client answer
     });
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const env = { ...process.env, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
+  const env = { ...ENV, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
   const run = (root, args, input) => new Promise((ok) => {
     const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env });
     let stdout = '', stderr = '';
@@ -1233,7 +1233,7 @@ test('live: a question open on the live view keeps the agent waiting for it in t
     });
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const env = { ...process.env, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
+  const env = { ...ENV, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' };
   const run = (root, args, input) => new Promise((ok) => {
     const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env });
     let stdout = '', stderr = '';
@@ -1261,4 +1261,117 @@ test('live: a question open on the live view keeps the agent waiting for it in t
   } finally {
     server.close();
   }
+});
+
+/** The gate run from a Claude Code session's shell: Claude Code sets these in each command it runs. */
+const inSession = (root, session, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf8', env: { ...ENV, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: session } });
+const hookOf = (root, session, which) => spawnSync(process.execPath, [CLI, 'hook', which], { cwd: root, encoding: 'utf8', env: ENV, input: JSON.stringify({ session_id: session, hook_event_name: 'SessionStart' }) });
+
+test('harness: in a Claude Code session whose hooks never ran in the project, a task is refused, so the steps cannot be skipped unseen', () => {
+  const root = tddProject();
+  const refused = inSession(root, 'opened-elsewhere', 'task', 'start', 'add two numbers');
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /hooks[\s\S]*not running in this session/);
+  assert.ok(!existsSync(join(root, '.quality/task.json')), 'nothing was started');
+  hookOf(root, 'opened-here', 'session-start');
+  assert.equal(inSession(root, 'opened-here', 'task', 'start', 'add two numbers').status, 0, 'the hooks of this project ran in this session');
+  const other = inSession(root, 'opened-elsewhere', 'task', 'red');
+  assert.equal(other.status, 2, 'another session without the hooks cannot move the task on');
+  assert.match(other.stderr, /not running in this session/);
+});
+
+test('harness: the client sees on the live view that the hooks are off in the agent\'s session', async () => {
+  const { createServer } = await import('node:http');
+  const events = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.method === 'POST' && req.url === '/live/events') events.push(JSON.parse(body));
+      if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"answers":[],"remarks":[]}');
+      res.writeHead(200).end('{}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const { spawn } = await import('node:child_process');
+  const env = (session) => ({ ...ENV, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: session, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token' });
+  const run = (root, session, args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env: env(session) });
+    p.stdin.end('');
+    p.on('close', ok);
+  });
+  try {
+    const root = tddProject();
+    await run(root, 'opened-elsewhere', ['task', 'start', 'add two numbers']);
+    const refusedStart = events.filter((e) => e.type === 'hooks-off');
+    assert.equal(refusedStart.length, 1, 'a start refused still shows, under the request');
+    assert.equal(refusedStart[0].request, 'add two numbers');
+    hookOf(root, 'opened-here', 'session-start');
+    await run(root, 'opened-here', ['task', 'start', 'add two numbers']);
+    const started = events.find((e) => e.type === 'start').task;
+    await run(root, 'opened-elsewhere', ['task', 'red']);
+    const onTask = events.filter((e) => e.type === 'hooks-off').at(-1);
+    assert.equal(onTask.task, started, 'an open task shows that a session without the hooks tried to move it on');
+    assert.match(onTask.text, /not running in this session/);
+  } finally { server.close(); }
+});
+
+/** A session opened in a parent folder of several repositories, with the hooks installed for every folder (`hooks --user`). */
+function parentOf(root) {
+  const home = mkdtempSync(join(tmpdir(), 'qg-home-'));
+  const env = { ...ENV, HOME: home, USERPROFILE: home };
+  const parent = dirname(root);
+  const anywhere = (which, input) => spawnSync(process.execPath, [CLI, 'hook', which, '--anywhere'], { cwd: parent, encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: parent }, input: JSON.stringify({ session_id: 'parent', cwd: parent, ...input }) });
+  return { home, env, parent, anywhere };
+}
+
+test('harness: hooks --user installs the hooks for every folder, once, keeping the other settings', () => {
+  const { home, env } = parentOf(tddProject());
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ model: 'opus', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } }));
+  const install = () => spawnSync(process.execPath, [CLI, 'hooks', '--user'], { cwd: home, encoding: 'utf8', env });
+  assert.equal(install().status, 0);
+  assert.equal(install().status, 0, 'a second install changes nothing');
+  const settings = JSON.parse(readFileSync(join(home, '.claude/settings.json'), 'utf8'));
+  assert.equal(settings.model, 'opus');
+  const commands = Object.values(settings.hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
+  assert.ok(commands.includes('say done'));
+  for (const which of ['session-start', 'before-edit', 'after-edit', 'after-shell', 'stop']) assert.equal(commands.filter((c) => c === `quality-gate hook ${which} --anywhere`).length, 1, which);
+});
+
+test('harness: in a session opened in a parent folder, the hooks installed for every folder find the project of the file written', () => {
+  const root = tddProject();
+  const { env, anywhere } = parentOf(root);
+  const write = anywhere('before-edit', { tool_input: { file_path: join(root, 'src/core/add.ts') } });
+  assert.equal(write.status, 2, 'the project of the file decides');
+  assert.match(write.stderr, /No task started/);
+  assert.equal(anywhere('before-edit', { tool_input: { file_path: join(tmpdir(), 'notes.md') } }).status, 0, 'a file in no project is left alone');
+  anywhere('session-start', {});
+  const start = spawnSync(process.execPath, [CLI, 'task', 'start', 'add two numbers'], { cwd: root, encoding: 'utf8', env: { ...env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'parent' } });
+  assert.equal(start.status, 0, `the hooks run in this session for every folder: ${start.stderr}`);
+});
+
+test('harness: in a session opened in the project itself, the hooks for every folder leave it to the project\'s own hooks', () => {
+  const root = tddProject();
+  const { env } = parentOf(root);
+  mkdirSync(join(root, '.claude'), { recursive: true });
+  writeFileSync(join(root, '.claude/settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'npx --no-install quality-gate hook before-edit' }] }] } }));
+  const r = spawnSync(process.execPath, [CLI, 'hook', 'before-edit', '--anywhere'], { cwd: root, encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ session_id: 's', cwd: root, tool_input: { file_path: join(root, 'src/core/add.ts') } }) });
+  assert.equal(r.status, 0, 'not checked twice');
+});
+
+test('harness: what no hook saw being written is named at done and in the journal, what a hook saw is not', () => {
+  const root = tddProject();
+  gate(root, 'task', 'start', 'add two numbers');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the sum shows');
+  writeFileSync(join(root, 'src/core/add.test.ts'), "import { add } from './add';\n");
+  afterShell(root);
+  gate(root, 'task', 'red');
+  writeFileSync(join(root, 'src/core/add.ts'), 'export const add = (a: number, b: number) => a + b;\n');
+  gate(root, 'task', 'green');
+  const done = gate(root, 'task', 'done', '--refactored', 'one pure function');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /No hook saw: src\/core\/add\.ts\n/);
+  const journal = readdirSync(join(root, 'docs/journal')).map((f) => readFileSync(join(root, 'docs/journal', f), 'utf8')).join('');
+  assert.match(journal, /## Written where no hook saw it\n\n- src\/core\/add\.ts\n\n/);
 });

@@ -48,6 +48,7 @@ import { nextStory, parseStories, PLAN_QUESTION, planOutcome, readPlan, savePlan
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 import { architectureOf, glossariesFor, placeOf } from './architecture.mjs';
 import { runQuiet } from './checks/index.mjs';
+import { hooksOff, sessionOf } from './harness.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
@@ -94,7 +95,7 @@ export async function sendWrite(cfg, task, rel) {
  * the same gate as an edit (core code before a red test is refused), reaches the live view, and the write checks run.
  * Returns the refused writes (they stop the command) and the check failures (to fix in the refactor, as after an edit).
  */
-export async function catchUp(cfg, task) {
+export async function catchUp(cfg, task, { byHook = false } = {}) {
   // A task started before this check has no record of what was seen: take the folder as it is now as seen.
   if (!task.shas) { task.shas = Object.fromEntries(changedFiles(cfg, task.base).map((f) => [f.file, contentSha(cfg, f.file)])); saveTask(cfg, task); return { refusals: [], checks: [] }; }
   const changed = taskFiles(cfg, task).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
@@ -106,6 +107,8 @@ export async function catchUp(cfg, task) {
     const refused = isSource(cfg, f) ? beforeWrite(cfg, join(cfg.root, f)) : null;
     Object.assign(task, readTask(cfg) ?? task);
     if (refused) { refusals.push(`${f} changed outside the editor, so no hook checked it: ${refused}`); await emit(cfg, task, { type: 'refused', file: f, text: refused }); continue; }
+    // Seen only now, by a step of the task: no hook checked it when it was written (shown at done and in the journal).
+    if (!byHook && !(task.unhooked ?? []).includes(f)) task.unhooked = [...(task.unhooked ?? []), f];
     await sendWrite(cfg, task, f);
   }
   const checks = unseen.some((f) => isSource(cfg, f)) ? await writeChecks(cfg) : [];
@@ -137,7 +140,7 @@ function pulled(cfg, base, file) {
  */
 export async function afterShell(cfg) {
   const task = readTask(cfg);
-  if (task) return { ...(await catchUp(cfg, task)), files: [] };
+  if (task) return { ...(await catchUp(cfg, task, { byHook: true })), files: [] };
   const sources = changedFiles(cfg, 'HEAD').map((f) => f.file).filter((f) => isSource(cfg, f));
   const key = sources.map((f) => `${f}:${contentSha(cfg, f)}`).join('|');
   const file = join(cfg.root, '.quality', 'shell.json');
@@ -364,8 +367,18 @@ async function splitInto(cfg, current) {
   return story;
 }
 
+/** The steps that move the task on: each needs the hooks running, or a write could skip them unseen. */
+const GATED = ['start', 'classify', 'plan', 'guard', 'red', 'green', 'done'];
+
 export default async function task(cfg, [sub, ...rest]) {
   const current = readTask(cfg);
+  const off = GATED.includes(sub) ? hooksOff(cfg) : null;
+  if (off) {
+    // Shown to the client: on the open task, or, for a start refused, under the request (one line per session).
+    const shown = current ?? { id: `hooks-off-${sessionOf()}`, request: rest.join(' ').trim() };
+    await emit(cfg, shown, { type: 'hooks-off', text: off });
+    throw new Error(off);
+  }
   let story = null;
   if (sub === 'start' && rest[0] === '--next') {
     story = await splitInto(cfg, current);
@@ -565,7 +578,7 @@ export default async function task(cfg, [sub, ...rest]) {
     const journal = cfg.docs.journal ? writeJournal(cfg, current, refactored, newDecisions) : null;
     rmSync(taskFile(cfg));
     const next = storyDelivered(cfg, current);
-    await emit(cfg, current, { type: 'done', text: refactored, files: taskFiles(cfg, current), data: { journal, decisions: newDecisions } });
+    await emit(cfg, current, { type: 'done', text: refactored, files: taskFiles(cfg, current), data: { journal, decisions: newDecisions, ...(current.unhooked?.length ? { unhooked: current.unhooked } : {}) } });
     log(cfg, `done ${JSON.stringify(current.request)} kind=${current.kind} tests=${(current.testsWritten ?? []).length} refactored=${JSON.stringify(refactored)}`);
     console.log([
       `Task closed: ${current.request}`,
@@ -578,6 +591,7 @@ export default async function task(cfg, [sub, ...rest]) {
       `  Code:       ${(current.coreWritten ?? []).join(', ') || 'none'}`,
       `  Refactor:   ${refactored || '—'}`,
       ...(current.notSplit ? [`  Not split:  ${current.notSplit}`] : []),
+      ...(current.unhooked?.length ? [`  No hook saw: ${current.unhooked.join(', ')}`] : []),
       ...(current.guards ?? []).map((g) => `  Guards:     ${guardLine(g)}`),
       ...(current.questions ?? []).map((q) => `  Asked:      ${q.question} → ${q.answer}`),
       ...(current.remarks ?? []).map((r) => `  Remark:     ${remarkLine(r)} → ${r.reply}`),

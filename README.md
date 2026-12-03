@@ -228,6 +228,18 @@ The routine is not left to memory. Five Claude Code hooks, committed in the proj
   after each shell command and reads git: core code written before the red is refused at once (undo it), and the
   checks run on what changed, until they pass. `task red`, `green`, `status` and `done` read git too: each file changed since the last check goes through the same gate (core code
   written before the red is refused), reaches the live view, and the checks run.
+- Each hook records the Claude Code session it runs in. Claude Code loads `.claude/settings.json` only in a session
+  opened in the project's folder, and never mid-session: in a session opened elsewhere (a parent folder of several
+  repositories) no hook runs. So in a Claude Code session the hooks never saw, `task start`, `classify`, `plan`,
+  `guard`, `red`, `green` and `done` are refused ("The hooks of this project are not running in this session"), and the
+  live view shows it ("garde-fous débranchés").
+- For sessions opened anywhere, `quality-gate hooks --user` installs the hooks in `~/.claude/settings.json` (read by
+  every session started afterwards; in a cloud environment, run it in the setup script after
+  `npm install -g @narisraz/quality-gate`). `quality-gate hook <which> --anywhere` finds the project of the file written
+  (or of the session's folder) and runs that project's own quality-gate there; it leaves a session opened in the
+  project itself to the project's hooks, so nothing is checked twice.
+- A file a step of the task (`red`, `green`, `status`, `done`) is the first to see was written where no hook saw it:
+  `task done` names it ("No hook saw") and the journal lists it.
 - With the live view on, the client can select lines of the task's code and leave a remark. The next file the
   model writes hands it the remark; the model cannot stop while a remark has no reply
   (`quality-gate task reply <n> "<…>"`), and `task done` waits for them too. Remarks and replies go in the journal.

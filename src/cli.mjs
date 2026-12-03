@@ -15,7 +15,8 @@
   quality-gate decision "<title>"      a numbered decision record (docs/decisions/) to fill in
  *   quality-gate review [--since <date>] [--json] [--write]   what the work delivered (today by default): tasks, rules, decisions, debt
  *   quality-gate skills                  writes the project's Claude Code skills (.claude/skills: the review for the client)
-  quality-gate hook session-start|before-edit|after-edit|after-shell|stop   Claude Code hooks (see README)
+  quality-gate hook session-start|before-edit|after-edit|after-shell|stop [--anywhere]   Claude Code hooks (see README)
+  quality-gate hooks --user            the hooks for every session, wherever it is opened (~/.claude/settings.json)
  *   quality-gate export [out.json]       rules and knowledge, with their status, for a review screen
  *
  * Configuration: quality.config.json in the project root (see README).
@@ -38,6 +39,11 @@ async function runChecks(cfg, names, opts) {
 }
 
 async function main() {
+  if (command === 'hook' && rest.includes('--anywhere')) {
+    const { hookAnywhere } = await import('./harness.mjs');
+    return hookAnywhere(rest[0], (await import('./hooks.mjs')).hookInput());
+  }
+  if (command === 'hooks' && rest.includes('--user')) return (await import('./harness.mjs')).installUserHooks();
   const cfg = loadConfig();
   if (command === 'check') {
     const fast = rest.includes('--fast');
@@ -63,7 +69,7 @@ async function main() {
   if (command === 'context') return (await import('./context.mjs')).default(cfg, rest.filter((a) => !a.startsWith('--')).join(' '));
   if (command === 'export') return (await import('./checks/export.mjs')).default(cfg, rest[0] ? { out: rest[0] } : {});
   if (CHECKS[command]) return runChecks(cfg, [command], flags);
-  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 21).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
+  console.log((await import('node:fs')).readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(2, 22).map((l) => l.replace(/^ \* ?/, '')).join('\n'));
   return command === 'help';
 }
 
