@@ -1391,7 +1391,7 @@ test('harness: files written in parallel, each seen by its hook, are not named a
   const root = uiProject();
   gate(root, 'task', 'start', 'split the ui');
   classify(root, 'no-rule', '--existing', 'the ui', '--accept', 'the ui looks the same');
-  const files = ['src/ui/a.tsx', 'src/ui/b.tsx', 'src/ui/c.tsx', 'src/ui/d.tsx', 'src/ui/e.tsx'];
+  const files = Array.from({ length: 12 }, (_, i) => `src/ui/part${i}.tsx`);
   mkdirSync(join(root, 'src/ui'), { recursive: true });
   for (const [i, f] of files.entries()) writeFileSync(join(root, f), `export const part${i} = ${i};\n`);
   // Claude Code runs the hooks of parallel edits at the same time.

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { writeAtomic } from './atomic.mjs';
 import ts from 'typescript';
 
 
@@ -128,7 +129,7 @@ function saveIndex(root, index) {
   try {
     mkdirSync(join(root, '.quality'), { recursive: true });
     if (!existsSync(join(root, '.quality', '.gitignore'))) writeFileSync(join(root, '.quality', '.gitignore'), '*\n');
-    writeFileSync(indexFile(root), JSON.stringify(index));
+    writeAtomic(indexFile(root), JSON.stringify(index));
   } catch { /* a read-only checkout: no index, the next run reads the files again */ }
 }
 

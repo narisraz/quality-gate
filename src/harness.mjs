@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { writeAtomic } from './atomic.mjs';
 import { projectRoot } from './config.mjs';
 
 const projectFile = (cfg) => join(cfg.root, '.quality', 'hooks.json');
@@ -28,7 +29,7 @@ function remember(file, id) {
   now.sessions[id] = new Date().toISOString();
   mkdirSync(dirname(file), { recursive: true });
   if (!existsSync(join(dirname(file), '.gitignore'))) writeFileSync(join(dirname(file), '.gitignore'), '*\n');
-  writeFileSync(file, JSON.stringify(now, null, 2) + '\n');
+  writeAtomic(file, JSON.stringify(now, null, 2) + '\n');
 }
 
 /** A hook ran in this session: remembered, so the task's steps know the hooks are on. */
@@ -46,7 +47,7 @@ export function rememberTask(cfg) {
   const now = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { roots: [] };
   now.roots = [...new Set([...now.roots, cfg.root])];
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(now, null, 2) + '\n');
+  writeAtomic(file, JSON.stringify(now, null, 2) + '\n');
 }
 /** The projects with a task open, among those remembered. */
 function openTasks() {

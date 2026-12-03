@@ -49,6 +49,7 @@ import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 import { architectureOf, glossariesFor, placeOf } from './architecture.mjs';
 import { runQuiet } from './checks/index.mjs';
 import { hooksOff, rememberTask, sessionOf } from './harness.mjs';
+import { writeAtomic } from './atomic.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
@@ -60,7 +61,7 @@ function saveTask(cfg, task) {
   mkdirSync(join(cfg.root, '.quality'), { recursive: true });
   const ignore = join(cfg.root, '.quality', '.gitignore');
   if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
-  writeFileSync(taskFile(cfg), JSON.stringify(task, null, 2) + '\n');
+  writeAtomic(taskFile(cfg), JSON.stringify(task, null, 2) + '\n');
 }
 const log = (cfg, line) => { mkdirSync(join(cfg.root, '.quality'), { recursive: true }); appendFileSync(join(cfg.root, '.quality', 'tasks.log'), `${new Date().toISOString()} ${line}\n`); };
 
@@ -83,9 +84,33 @@ export function writeChecks(cfg) {
 
 const contentSha = (cfg, f) => (existsSync(join(cfg.root, f)) ? createHash('sha256').update(readFileSync(join(cfg.root, f))).digest('hex') : 'deleted');
 
+/**
+ * What the hooks saw, appended one line per write (`<task> <file> <sha>`): hooks of parallel edits run at the same
+ * time, and a read-modify-write of task.json would lose some of them.
+ */
+const seenLog = (cfg) => join(cfg.root, '.quality', 'seen.log');
+function recordSeen(cfg, task, rel, sha) {
+  mkdirSync(join(cfg.root, '.quality'), { recursive: true });
+  appendFileSync(seenLog(cfg), `${taskIdOf(task)} ${sha} ${rel}\n`);
+}
+const taskIdOf = (task) => task.id ?? task.startedAt;
+/** The task's record of what was seen, with every write the log holds for it. */
+function seenShas(cfg, task) {
+  const shas = { ...(task.shas ?? {}) };
+  const id = taskIdOf(task);
+  const lines = existsSync(seenLog(cfg)) ? readFileSync(seenLog(cfg), 'utf8').split('\n') : [];
+  for (const line of lines) {
+    const [t, sha, ...file] = line.split(' ');
+    if (t === id && file.length) shas[file.join(' ')] = sha;
+  }
+  return shas;
+}
+
 /** Sends one written file to the live view and remembers its content, so it is not sent twice. */
 export async function sendWrite(cfg, task, rel) {
-  task.shas = { ...(task.shas ?? {}), [rel]: contentSha(cfg, rel) };
+  const sha = contentSha(cfg, rel);
+  recordSeen(cfg, task, rel, sha);
+  task.shas = { ...seenShas(cfg, task), [rel]: sha };
   saveTask(cfg, task);
   await emit(cfg, task, { type: 'write', file: rel, step: step(cfg, task).name, diff: fileDiff(cfg, task.base, rel), full: fileDiff(cfg, task.base, rel, FULL), files: taskFiles(cfg, task), data: { test: isTestFile(cfg, rel) } });
 }
@@ -98,6 +123,7 @@ export async function sendWrite(cfg, task, rel) {
 export async function catchUp(cfg, task, { byHook = false } = {}) {
   // A task started before this check has no record of what was seen: take the folder as it is now as seen.
   if (!task.shas) { task.shas = Object.fromEntries(changedFiles(cfg, task.base).map((f) => [f.file, contentSha(cfg, f.file)])); saveTask(cfg, task); return { refusals: [], checks: [] }; }
+  task.shas = seenShas(cfg, task);
   const changed = taskFiles(cfg, task).map((f) => f.file).filter((f) => !f.startsWith('.quality/'));
   // Code the task already wrote but whose content was never recorded (a task from before this check): taken as seen.
   for (const f of changed) if (!(f in task.shas) && task.coreWritten?.includes(f)) task.shas[f] = contentSha(cfg, f);
@@ -149,7 +175,7 @@ export async function afterShell(cfg) {
   const checks = sources.length || last.failed ? await writeChecks(cfg) : [];
   mkdirSync(join(cfg.root, '.quality'), { recursive: true });
   if (!existsSync(join(cfg.root, '.quality', '.gitignore'))) writeFileSync(join(cfg.root, '.quality', '.gitignore'), '*\n');
-  writeFileSync(file, JSON.stringify({ key, failed: checks.length > 0 }));
+  writeAtomic(file, JSON.stringify({ key, failed: checks.length > 0 }));
   return { refusals: [], checks, files: sources };
 }
 
