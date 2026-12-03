@@ -1501,3 +1501,48 @@ test('harness: a step refused with no task open is shown under a readable title,
     assert.deepEqual(titles, [undefined, 'Move CarteOption to its file']);
   } finally { server.close(); }
 });
+
+test('live: the end of a task is sent again until the live view takes it, and the agent is told when it never does', async () => {
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const events = [];
+  let failing = 0;
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.method === 'POST' && req.url === '/live/events') {
+        const e = JSON.parse(body);
+        if (e.type === 'cancel' && failing-- > 0) return res.writeHead(503).end();
+        events.push(e);
+        return res.writeHead(200).end('{}');
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"answers":[],"remarks":[]}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const env = { ...ENV, QUALITY_GATE_LIVE_URL: `http://127.0.0.1:${server.address().port}`, QUALITY_GATE_LIVE_TOKEN: 'agent-token', QUALITY_GATE_LIVE_RETRY_MS: '10' };
+  const run = (root, args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: root, env });
+    let stdout = '', stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+    p.stdin.end('');
+  });
+  try {
+    const root = tddProject();
+    await run(root, ['task', 'start', 'add']);
+    failing = 2;
+    const closed = await run(root, ['task', 'cancel', 'not needed']);
+    assert.equal(closed.status, 0, closed.stderr);
+    assert.equal(events.at(-1).type, 'cancel', 'a server busy for a moment still gets the end of the task');
+    await run(root, ['task', 'start', 'sub']);
+    failing = 100;
+    const lost = await run(root, ['task', 'cancel', 'not needed either']);
+    assert.equal(lost.status, 0, 'the work is closed, whatever the live view');
+    assert.match(lost.stderr, /live view did not get the end of this task/);
+  } finally {
+    server.close();
+  }
+});

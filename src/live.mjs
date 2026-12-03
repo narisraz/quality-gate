@@ -46,18 +46,31 @@ export function repoOf(cfg) {
   return m ? `${m[1]}/${m[2]}` : undefined;
 }
 
-/** Sends one event of the task; never throws. */
+/** The end of a task (done, cancel): sent again while the live view is busy, or the task would show running forever. */
+const FINAL = new Set(['done', 'cancel']);
+const FINAL_TRIES = 4;
+const FINAL_TIMEOUT_MS = 8000;
+
+/** Sends one event of the task; never throws. Returns whether the live view took it. */
 export async function emit(cfg, task, event) {
   const live = liveOf(cfg);
-  if (!live || !task) return;
-  try {
-    await fetch(`${live.url}/live/events`, {
-      method: 'POST',
-      headers: headers(live),
-      body: JSON.stringify({ task: taskId(task), request: task.request, agent: agentOf(cfg), ...(repoOf(cfg) ? { repo: repoOf(cfg) } : {}), ...event }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch { /* the live view is a convenience: the work goes on */ }
+  if (!live || !task) return true;
+  const final = FINAL.has(event.type);
+  const pause = Number(process.env.QUALITY_GATE_LIVE_RETRY_MS ?? 2000);
+  for (let i = 0; i < (final ? FINAL_TRIES : 1); i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, pause * i));
+    try {
+      const r = await fetch(`${live.url}/live/events`, {
+        method: 'POST',
+        headers: headers(live),
+        body: JSON.stringify({ task: taskId(task), request: task.request, agent: agentOf(cfg), ...(repoOf(cfg) ? { repo: repoOf(cfg) } : {}), ...event }),
+        signal: AbortSignal.timeout(final ? FINAL_TIMEOUT_MS : TIMEOUT_MS),
+      });
+      if (r.ok) return true;
+    } catch { /* the live view is a convenience: the work goes on */ }
+  }
+  if (final) console.error(`The live view did not get the end of this task: it will show it running until the client closes it there (${live.url}/suivi, "Clore").`);
+  return false;
 }
 
 /** The client's answers to this task's questions, or null when they cannot be read. */
