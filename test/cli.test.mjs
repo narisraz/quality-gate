@@ -1375,3 +1375,64 @@ test('harness: what no hook saw being written is named at done and in the journa
   const journal = readdirSync(join(root, 'docs/journal')).map((f) => readFileSync(join(root, 'docs/journal', f), 'utf8')).join('');
   assert.match(journal, /## Written where no hook saw it\n\n- src\/core\/add\.ts\n\n/);
 });
+
+/** A project with a ui module already committed, so a task that writes in it changes no structure. */
+function uiProject() {
+  const root = tddProject();
+  mkdirSync(join(root, 'src/ui'), { recursive: true });
+  writeFileSync(join(root, 'src/ui/index.tsx'), 'export const ui = 0;\n');
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'ui'], { cwd: root });
+  return root;
+}
+
+test('harness: files written in parallel, each seen by its hook, are not named as unseen at done', async () => {
+  const { spawn } = await import('node:child_process');
+  const root = uiProject();
+  gate(root, 'task', 'start', 'split the ui');
+  classify(root, 'no-rule', '--existing', 'the ui', '--accept', 'the ui looks the same');
+  const files = ['src/ui/a.tsx', 'src/ui/b.tsx', 'src/ui/c.tsx', 'src/ui/d.tsx', 'src/ui/e.tsx'];
+  mkdirSync(join(root, 'src/ui'), { recursive: true });
+  for (const [i, f] of files.entries()) writeFileSync(join(root, f), `export const part${i} = ${i};\n`);
+  // Claude Code runs the hooks of parallel edits at the same time.
+  await Promise.all(files.map((f) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, env: ENV });
+    p.on('close', ok);
+    p.stdin.end(JSON.stringify({ session_id: 's', tool_input: { file_path: join(root, f) } }));
+  })));
+  const done = gate(root, 'task', 'done', '--refactored', 'nothing');
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stdout, /No hook saw/);
+});
+
+test('harness: the files the gate writes itself (the map, the catalog) are not named as unseen', () => {
+  const root = uiProject();
+  writeFileSync(join(root, 'quality.config.json'), JSON.stringify({ sources: ['src'], checks: ['rules', 'catalog', 'map'], tests: { core: ['src/core'], command: 'node run-tests.mjs' } }));
+  spawnSync('git', ['add', '-A'], { cwd: root });
+  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'config'], { cwd: root });
+  gate(root, 'task', 'start', 'add a screen');
+  classify(root, 'no-rule', '--existing', 'nothing', '--accept', 'the screen shows');
+  mkdirSync(join(root, 'src/ui'), { recursive: true });
+  writeFileSync(join(root, 'src/ui/screen.tsx'), 'export const screen = 1;\n');
+  spawnSync(process.execPath, [CLI, 'hook', 'after-edit'], { cwd: root, env: ENV, input: JSON.stringify({ session_id: 's', tool_input: { file_path: join(root, 'src/ui/screen.tsx') } }) });
+  const done = gate(root, 'task', 'done', '--refactored', 'nothing');
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stdout, /No hook saw/);
+});
+
+test('harness: in a session opened in a parent folder, a shell command run from elsewhere still has its writes seen in the project with an open task', () => {
+  const root = uiProject();
+  const { env, anywhere } = parentOf(root);
+  const inTask = (...args) => spawnSync(process.execPath, [CLI, 'task', ...args], { cwd: root, encoding: 'utf8', env: { ...env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'parent' } });
+  anywhere('session-start', {});
+  assert.equal(inTask('start', 'move a component').status, 0);
+  for (const q of [1, 2]) inTask('answer', String(q), 'yes');
+  inTask('classify', 'no-rule', '--existing', 'the ui', '--accept', 'the ui looks the same', '--example', 'same screen');
+  for (const q of [1, 2]) inTask('answer', String(q), 'yes');
+  // `cd proj && python3 move.py`: the hook is told the session's folder, the parent, not the project.
+  writeFileSync(join(root, 'src/ui/card.tsx'), 'export const card = 1;\n');
+  anywhere('after-shell', { tool_name: 'Bash', tool_input: { command: `cd ${root} && python3 move.py` } });
+  const done = inTask('done', '--refactored', 'nothing');
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stdout, /No hook saw/);
+});

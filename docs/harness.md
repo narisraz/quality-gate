@@ -35,7 +35,9 @@ The routine is not left to memory. Five Claude Code hooks, committed in the proj
   every session started afterwards; in a cloud environment, run it in the setup script after
   `npm install -g @narisraz/quality-gate`). `quality-gate hook <which> --anywhere` finds the project of the file written
   (or of the session's folder) and runs that project's own quality-gate there; it leaves a session opened in the
-  project itself to the project's hooks, so nothing is checked twice.
+  project itself to the project's hooks, so nothing is checked twice. A shell command may write in a project other than
+  the folder the hook is told (`cd ../app && …`), so `after-shell` also runs in every project where a task was started
+  in a Claude Code session and is still open (remembered in `~/.quality-gate/tasks.json`).
 - A file a step of the task (`red`, `green`, `status`, `done`) is the first to see was written where no hook saw it:
   `task done` names it ("No hook saw") and the journal lists it.
 - With the live view on, the client can select lines of the task's code and leave a remark. The next file the

@@ -48,7 +48,7 @@ import { nextStory, parseStories, PLAN_QUESTION, planOutcome, readPlan, savePlan
 import { fileSha, readLock, ruleFiles } from './checks/rules.mjs';
 import { architectureOf, glossariesFor, placeOf } from './architecture.mjs';
 import { runQuiet } from './checks/index.mjs';
-import { hooksOff, sessionOf } from './harness.mjs';
+import { hooksOff, rememberTask, sessionOf } from './harness.mjs';
 
 const KINDS = ['rule-change', 'new-rule', 'no-rule'];
 const REFACTOR = 'one reason to change per function and module (split what does two things), depend on abstractions at the edges (no I/O in core logic), small functions with few parameters, import what exists instead of copying, product constants in their knowledge home, names from the domain; and the tests readable by a human: one behaviour per test named by a sentence, short, setup in helpers named with the words of the business, expected values explained';
@@ -397,6 +397,7 @@ export default async function task(cfg, [sub, ...rest]) {
     // Changes already in the folder before the task are not the task's: only later ones are checked.
     const shas = Object.fromEntries(changedFiles(cfg, base).map((f) => [f.file, contentSha(cfg, f.file)]));
     saveTask(cfg, { request, id: `${startedAt}-${randomBytes(3).toString('hex')}`, startedAt, base, shas, kind: null, existing: null, testsWritten: [], coreWritten: [], phase: null, modules: moduleGraph(cfg).modules.map(([m]) => m), decisions: decisionFiles(cfg), ...(story ? { story: { n: story.n, of: story.of, parent: story.parent, accept: story.accept, ...(story.example ? { example: story.example } : {}) }, accept: story.accept } : {}) });
+    rememberTask(cfg);
     log(cfg, `start ${JSON.stringify(request)}`);
     await emit(cfg, readTask(cfg), { type: 'start', step: 'classify', ...(story ? { data: { story: readTask(cfg).story } } : {}) });
     console.log(`\nTask started. Next: ${step(cfg).next}`);

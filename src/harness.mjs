@@ -16,10 +16,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { loadConfig, projectRoot } from './config.mjs';
+import { projectRoot } from './config.mjs';
 
 const projectFile = (cfg) => join(cfg.root, '.quality', 'hooks.json');
 const userFile = () => join(homedir(), '.quality-gate', 'sessions.json');
+const tasksFile = () => join(homedir(), '.quality-gate', 'tasks.json');
 const readSeen = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { sessions: {} });
 
 function remember(file, id) {
@@ -33,6 +34,25 @@ function remember(file, id) {
 /** A hook ran in this session: remembered, so the task's steps know the hooks are on. */
 export function recordHook(cfg, input) {
   if (input?.session_id) remember(projectFile(cfg), input.session_id);
+}
+
+/**
+ * A task started in a Claude Code session: its project is remembered, so a shell command run from another folder
+ * (the hook is told the session's folder, not the one the command went to) still has its writes checked there.
+ */
+export function rememberTask(cfg) {
+  if (!sessionOf()) return;
+  const file = tasksFile();
+  const now = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { roots: [] };
+  now.roots = [...new Set([...now.roots, cfg.root])];
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(now, null, 2) + '\n');
+}
+/** The projects with a task open, among those remembered. */
+function openTasks() {
+  const file = tasksFile();
+  const roots = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).roots : [];
+  return roots.filter((r) => existsSync(join(r, '.quality', 'task.json')));
 }
 
 /** The Claude Code session this command runs in, or null outside Claude Code. */
@@ -80,15 +100,22 @@ export function installUserHooks() {
 export async function hookAnywhere(which, input) {
   if (input.session_id) remember(userFile(), input.session_id);
   const file = input.tool_input?.file_path;
-  const root = projectRoot(file ? dirname(resolve(input.cwd ?? process.cwd(), file)) : input.cwd ?? process.cwd());
-  if (!root) return true;
+  const here = projectRoot(file ? dirname(resolve(input.cwd ?? process.cwd(), file)) : input.cwd ?? process.cwd());
+  // A shell command may have written in any project with an open task, whatever folder the hook is told.
+  const roots = [...new Set([here, ...(file ? [] : openTasks())].filter(Boolean))];
+  let status = 0;
+  for (const root of roots.filter((r) => !leftToProject(r))) status = Math.max(status, runIn(root, which, input));
+  if (status) process.exit(status);
+  return true;
+}
+/** A session opened in the project runs the project's own hooks: not checked twice. */
+function leftToProject(root) {
   const opened = process.env.CLAUDE_PROJECT_DIR && resolve(process.env.CLAUDE_PROJECT_DIR) === root;
-  if (opened && hasGateHooks(join(root, '.claude', 'settings.json'))) return true;
+  return opened && hasGateHooks(join(root, '.claude', 'settings.json'));
+}
+/** Runs the hook in the project, with its own quality-gate when installed (else this one): its exit status. */
+function runIn(root, which, input) {
   const own = join(root, 'node_modules', '@narisraz', 'quality-gate', 'src', 'cli.mjs');
-  if (existsSync(own)) {
-    const r = spawnSync(process.execPath, [own, 'hook', which], { cwd: root, input: JSON.stringify(input), stdio: ['pipe', 'inherit', 'inherit'] });
-    process.exit(r.status ?? 0);
-  }
-  process.chdir(root);
-  return (await import('./hooks.mjs')).default(loadConfig(root), which, input);
+  const r = spawnSync(process.execPath, [existsSync(own) ? own : join(import.meta.dirname, 'cli.mjs'), 'hook', which], { cwd: root, input: JSON.stringify(input), stdio: ['pipe', 'inherit', 'inherit'] });
+  return r.status ?? 0;
 }
